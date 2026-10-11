@@ -3,13 +3,20 @@ import authRouter from "./routes/auth.js";
 import mongoose from "mongoose";
 import cors from "cors";
 import dotenv from "dotenv";
+import cookieParser from "cookie-parser";
 // import User from "./models/User.js";
 // import { hashPassword } from "./utils/auth.utils.js";
 // import messageRoute from "./routes/message.route.js";
 dotenv.config();
 const app = express();
 app.use(express.json());
-app.use(cors());
+app.use(cookieParser());
+
+app.use(cors({
+    origin:
+        process.env.CLIENT || 'http://localhost:5500', // frontend URL
+    credentials: true,                                   // Automatically sets Access-Control-Allow-Credentials
+}));
 
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_CONNECTION_STRING;

@@ -1,11 +1,47 @@
 
-POST: http://localhost:3000/api/auth/signup
-    email, password, role, name, phone, position, department
+---------------x-----------------------x-------------------x----------------------------
+### AUTH ROUTES:
+---------------x-----------------------x-------------------x----------------------------
+POST: /api/auth/signup
 
-POST: http://localhost:3000/api/auth/signin
-    email, password
+    Student:
+    {
+        "email": "riya@saegmail.com",
+        "password": "password",
+        "role": "student",
+        "prn": "12345678H",
+        "name": "Riya Roy",
+        "phone": 8759302789,
+        "admissionYear": 2023,
+        "department": "computer",
+        "currentYear": 4,
+        "passoutYear": 2027
+    }
 
-GET: http://localhost:3000/api/auth/dash
+    Staff:
+    {
+        "email": "Priya@gmail.com",
+        "password": "password",
+        "role": "staff",
+        "staffId": "321Priyasharma",
+        "name": "Sarika Kulkarni",
+        "phone": 1234567890,
+        "position": "hod",
+        "department": "computer"
+    }
 
+POST: /api/auth/signin
+    {
+        "email": "riya@saegmail.com", 
+        "password":"password"
+    }
+
+GET: /api/auth/dash
+
+
+
+---------------x-----------------------x-------------------x----------------------------
+ ROUTES:
+---------------x-----------------------x-------------------x----------------------------
 
 

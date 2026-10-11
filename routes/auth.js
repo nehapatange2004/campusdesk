@@ -2,15 +2,18 @@ import express from "express";
 // import multer from "multer";
 import {
     signInUser,
-    signUpNewUser,
+    signUpNewStaff,
+    signUpNewStudent,
     //   updateProfilePic,
     signOutUser
 } from "../controllers/auth.js";
-import { protectedRoute } from "../middlewares/auth.js";
+import { directSignupByRole, protectedRoute } from "../middlewares/auth.js";
 const router = express.Router();
 
 router.post("/signin", signInUser);
-router.post("/signup", signUpNewUser);
+router.post("/signup", directSignupByRole);
+router.post("/signup/student", signUpNewStudent);
+router.post("/signup/staff", signUpNewStaff);
 
 router.get("/signout", signOutUser);
 
