@@ -2,7 +2,7 @@
 ---------------x-----------------------x-------------------x----------------------------
 ### AUTH ROUTES:
 ---------------x-----------------------x-------------------x----------------------------
-POST: /api/auth/signup
+POST: /api/auth/signup/student
 
     Student:
     {
@@ -18,6 +18,8 @@ POST: /api/auth/signup
         "passoutYear": 2027
     }
 
+
+POST: /api/auth/signup/student
     Staff:
     {
         "email": "Priya@gmail.com",

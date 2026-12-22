@@ -5,14 +5,14 @@ const UserSchema = new mongoose.Schema(
         email: {
             type: String,
             required: true,
-            unique: true,
-            lowercase: true,
-            trim: true
+            unique: true,      // Creates a unique index in MongoDB
+            lowercase: true,   // Saves "User@Example.com" as "user@example.com"
+            trim: true         // Removes accidental spaces
         },
 
         passwordHash: {
             type: String,
-            required: true
+            default: null
         },
 
         role: {
@@ -23,24 +23,31 @@ const UserSchema = new mongoose.Schema(
 
         isActive: {
             type: Boolean,
-            default: true
+            default: false
         }
     },
     {
         timestamps: true
     }
 );
-// Enure virtuals are included when converting documents to JSON or Objects
-UserSchema.set("toObject", { virtuals: true });
-UserSchema.set("toJSON", { virtuals: true });
-//using virtual: It lets the profile be a part of the user and one query runs
-// Define the virtual field 'profile' 
-UserSchema.virtual("profile", {
-    ref: "UserProfile",      // The model to use
-    localField: "_id",       // Find profile where `user` matches this model's `_id`
-    foreignField: "userId",    // The field on the UserProfile model
-    justOne: true            // A user only has ONE profile
+
+UserSchema.virtual("studentProfile", {
+    ref: "StudentProfile",
+    localField: "_id",
+    foreignField: "userId",
+    justOne: true
 });
+
+UserSchema.virtual("staffProfile", {
+    ref: "StaffProfile",
+    localField: "_id",
+    foreignField: "userId",
+    justOne: true
+});
+
+UserSchema.set("toJSON", { virtuals: true });
+UserSchema.set("toObject", { virtuals: true });
+
 const User = mongoose.model("User", UserSchema);
 
 export default User;

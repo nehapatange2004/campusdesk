@@ -1,13 +1,20 @@
-import { printErrorLog } from "../utils/error.js";
+import { printErrorLog } from "../utils/logger.js";
 import {
     comparePasswords,
     generateToken,
     hashPassword,
+    passwordToken,
 } from "../utils/auth.js";
+import mongoose from "mongoose";
 import User from "../models/User.js";
-import UserProfile from "../models/UserProfile.js";
+import StudentProfile from "../models/StudentProfile.js";
+import StaffProfile from "../models/StaffProfile.js";
 // import { v2 as cloudinary } from "cloudinary";
 import dotenv from "dotenv";
+import Department from "../models/Department.js";
+import { passwordInvite, sendEmail } from "../utils/mail.js";
+import { send_data, send_error } from "../utils/send_response.js";
+import designations from "../constants/designations.js";
 dotenv.config();
 // cloudinary.config({
 //   cloud_name: process.env.CLOUD_NAME,
@@ -20,19 +27,35 @@ const COOKIE_SPEC = {
     sameSite: "strict",             // Protects against CSRF attacks
 }
 
+// export const addUser = async (email, role, passwordHash) => {
+//     try {
+//         const user = await User.insertOne({ "email": email, role, passwordHash });
+//         return user;
+//     } catch (err) {
+//         return res.json(err);
+//     }
+// }
+
 export const signInUser = async (req, res) => {
     try {
-        // console.log(req.body.name);
-        // console.log(req.body.email);
-        // console.log(req.body.password);
-        const email = req.body?.email;
+        console.log(req.body.name);
+        console.log(req.body.email);
+        console.log(req.body.password);
+        const email = req.body?.email.trim().toLowerCase();
         const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
         if (!(emailRegex.test(email))) return res.status(401).json({ message: "Invalid email" });
 
-        const user = await User.findOne({ email: email }).populate("profile");
+        const user = await User.findOne({ "email": email });
 
+        // console.log(user)
         if (!user) {
             return res.status(401).send({ message: "User not found!" });
+        }
+
+        if (user.role === "student") {
+            await user.populate("studentProfile");
+        } else if (user.role === "staff") {
+            await user.populate("staffProfile");
         }
         // campare the password
         const isMatch = await comparePasswords(req.body.password, user.passwordHash);
@@ -50,176 +73,205 @@ export const signInUser = async (req, res) => {
 
 
         const signInUserResponse = user.toJSON();
-        delete signInUserResponse.passwordHash;
+        delete signInUserResponse.passwordHash; // remove the passwordHash from payload being sent
         signInUserResponse.token = token;
 
-
-        return res.status(200).json(signInUserResponse);
+        return send_data(res, 200, signInUserResponse, "Signin Sucessful")
     } catch (err) {
         console.log("Error while getting data from mongo: ", err);
-        res.status(500).send({ message: "Internal server error" });
-    }
-};
-
-
-export const signUpNewStaff = async (req, res) => {
-    try {
-
-        const { email, password, role, name, phone, position, department, staffId } = req.body;
-
-        if (!email || !password || !role || !name || !phone || !staffId) {
-            return res.status(400).json({ message: "Email, password, role, name, phone number and staffId are required." });
-        }
-
-        const normalizedRole = role.trim().toLowerCase();
-
-        // Validate Profile Information for Non-Admins
-        if (normalizedRole !== "admin") {
-            if (!department || !position) {
-                return res.status(400).json({ message: "First name, last name, phone, department, position, and staffId are required." });
-            }
-        }
-
-
-        // Email & Password Regex Validations
-        const cleanEmail = email.trim().toLowerCase();
-        const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-        if (!emailRegex.test(cleanEmail)) {
-            return res.status(400).json({ message: "Invalid email format" });
-        }
-
-        const passwordRegex = /^(?=.*[a-zA-Z])(?=.*\d)(?=.*[^a-zA-Z0-9]).{4,}$/;
-        if (!passwordRegex.test(password.trim())) {
-            return res.status(400).json({ message: "Password must have at least one letter, one number, and one special character with NO spaces" });
-        }
-
-        // Check for duplicates
-        const existingUser = await User.findOne({ email: cleanEmail });
-        if (existingUser) {
-            return res.status(403).json({ message: "An account with this email already exists!" });
-        }
-
-        // if (staffId) {
-        const cleanStaffId = staffId.trim().toUpperCase();
-        const existingProfileByStaffId = await UserProfile.findOne({ "staffDetail.staffId": cleanStaffId });
-        if (existingProfileByStaffId) {
-            return res.status(403).json({ message: "A staff account with this Staff ID is already registered!" });
-        }
-        // }
-
-        // Save User
-        const hashedPassword = await hashPassword(password);
-        const newUser = new User({
-            email: cleanEmail,
-            passwordHash: hashedPassword,
-            role: normalizedRole
-        });
-        await newUser.save();
-
-        // Construct profile with separate first and last names
-        const staffDetail = {
-            position: normalizedRole !== "admin" ? position.trim().toLowerCase() : "admin",
-            staffId: staffId.trim().toUpperCase()
-        }
-        const profileData = {
-            userId: newUser._id,
-            name: name.trim(),
-            phone: phone ? parseInt(phone) : 0,
-            department: (normalizedRole !== "admin" && !(["principal", "vice_principal"].includes(position.trim().toLowerCase()))) ? department.trim().toLowerCase() : "",
-            staffDetail
-        };
-
-        const newUserProfile = new UserProfile(profileData);
-        await newUserProfile.save();
-
-        const token = generateToken(newUser._id, newUser.email);
-        res.cookie("token", token, {
-            ...COOKIE_SPEC,
-            maxAge: 30 * 24 * 60 * 60 * 1000
-        });
-
-        return res.status(201).json({
-            ...newUser.toJSON(),
-            profile: newUserProfile.toJSON()
-        });
-
-    } catch (err) {
-        printErrorLog("auth controller", "signUpNewStaff", err);
-        return res.status(500).json({ message: "Internal Server Error", error: err.message });
+        printErrorLog("Auth Controller ", SigninUser, err)
+        return send_error(res, 500, err, "Internal Server Error")
     }
 };
 
 export const signUpNewStudent = async (req, res) => {
     try {
-        const { email, password, role, name, phone, department, prn, currentYear, admissionYear, passoutYear } = req.body;
+        const {
+            email,
+            password,
+            name,
+            phone,
+            departmentId,
+            prn,
+            currentYear,
+            admissionYear,
+            passoutYear
+        } = req.body || {};
 
-        // Validation checks
-        if (!email || !password || !role || !name || !phone || !department || !prn || !currentYear || !([1, 2, 3, 4, 5, 6].includes(currentYear)) || !admissionYear || !passoutYear) {
-            return res.status(400).json({ message: "All fields are required with valid details." });
+        // 1. Required field validation
+        if (
+            !email || !password || !name ||
+            !departmentId || !prn ||
+            currentYear === undefined ||
+            admissionYear === undefined ||
+            passoutYear === undefined
+        ) {
+            return send_error(
+                res, 400, "Missing fields",
+                "Please provide all required student details."
+            );
         }
 
+        // 2. Normalize inputs
+        if (
+            typeof email !== "string" ||
+            typeof password !== "string" ||
+            typeof name !== "string" ||
+            typeof departmentId !== "string" ||
+            typeof prn !== "string"
+        ) {
+            return send_error(res, 400, "Invalid input", "Invalid field types.");
+        }
 
         const cleanEmail = email.trim().toLowerCase();
-        const cleanPrn = prn.trim().toUpperCase();
+        const cleanName = name.trim();
+        const cleanPRN = prn.trim().toUpperCase();
+        const cleanPhone = typeof phone === "string" ? phone.trim() : "";
 
-        // SPPU PRN format verification validation (e.g. 12345678H)
-        const sppuPrnRegex = /^\d{8}[A-Za-z]$/;
-        if (!sppuPrnRegex.test(cleanPrn)) {
-            return res.status(400).json({ message: "Enter a valid PRN format (e.g., 12345678H)" });
-        }
-        if ((parseInt(passoutYear) - parseInt(admissionYear)) <= 0) {
-            return res.status(400).json({ message: "Passout year needs to be greater than admissionYesr " });
+        // 3. Email validation
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+        if (!emailRegex.test(cleanEmail)) {
+            return send_error(res, 400, "Invalid email", "Enter a valid email address.");
         }
 
-        // Check for duplicates
+        // 4. Name validation
+        if (!cleanName) {
+            return send_error(res, 400, "Invalid name", "Student name cannot be empty.");
+        }
+
+        // 5. Phone validation (optional)
+        if (phone !== undefined && phone !== null) {
+            if (
+                typeof phone !== "string" ||
+                !/^[6-9]\d{9}$/.test(cleanPhone)
+            ) {
+                return send_error(res, 400, "Invalid phone", "Enter a valid 10-digit Indian mobile number.");
+            }
+        }
+
+        // 6. PRN validation
+        const sppuPrnRegex = /^\d{8}[A-Z]$/;
+
+        if (!sppuPrnRegex.test(cleanPRN)) {
+            return send_error(
+                res, 400, "Invalid PRN",
+                "Enter a valid PRN format (e.g. 12345678H)."
+            );
+        }
+
+        // 7. Department ID syntax validation
+        if (!mongoose.isValidObjectId(departmentId)) {
+            return send_error(res, 400, "Invalid department ID", "Select a valid department.");
+        }
+
+        // 8. Academic validation
+        if (
+            !Number.isInteger(currentYear) ||
+            currentYear < 1 ||
+            currentYear > 6
+        ) {
+            return send_error(res, 400, "Invalid current year", "Current year must be between 1 and 6.");
+        }
+
+        if (
+            !Number.isInteger(admissionYear) ||
+            admissionYear < 2000
+        ) {
+            return send_error(res, 400, "Invalid admission year", "Enter a valid admission year.");
+        }
+
+        if (
+            !Number.isInteger(passoutYear) ||
+            passoutYear <= admissionYear
+        ) {
+            return send_error(res, 400, "Invalid passout year", "Passout year must be greater than admission year.");
+        }
+
+        // 9. Check duplicate email
         const existingUser = await User.findOne({ email: cleanEmail });
+
         if (existingUser) {
-            return res.status(403).json({ message: "An account with this email already exists!" });
+            return send_error(res, 409, "Duplicate email", "An account with this email already exists.");
         }
 
-        const existingProfileByPrn = await UserProfile.findOne({ "studentDetail.prn": cleanPrn });
-        if (existingProfileByPrn) {
-            return res.status(403).json({ message: "An account with this PRN is already registered!" });
+        // 10. Check duplicate PRN
+        const existingProfile = await StudentProfile.findOne({ prn: cleanPRN });
+
+        if (existingProfile) {
+            return send_error(res, 409, "Duplicate PRN", "An account with this PRN is already registered.");
         }
 
-        // Save User
+        // 11. Check department exists and is active
+        const department = await Department.findOne({
+            _id: departmentId,
+            isActive: true
+        });
+
+        if (!department) {
+            return send_error(res, 400, "Invalid department", "Selected department does not exist or is inactive.");
+        }
+
+        // 12. Hash password using your existing utility
         const hashedPassword = await hashPassword(password);
+
+        // 13. Create User (student remains inactive until Admin activates)
         const newUser = new User({
             email: cleanEmail,
             passwordHash: hashedPassword,
-            role: "student"
+            role: "student",
+            isActive: false
         });
+
         await newUser.save();
 
-        // Save Profile with sub-document student details
-        const newUserProfile = new UserProfile({
+        // 14. Create StudentProfile
+        const newUserProfile = new StudentProfile({
             userId: newUser._id,
-            name: name.trim(),
-            phone: parseInt(phone),
-            department: department.trim().toLowerCase(),
-            studentDetail: {
-                prn: cleanPrn,
-                currentYear, // 1 2 3 4 5 6
-                admissionYear: parseInt(admissionYear),
-                passoutYear: parseInt(passoutYear)
-            }
+            name: cleanName,
+            phone: cleanPhone || undefined,
+            departmentId: department._id,
+            prn: cleanPRN,
+            currentYear,
+            admissionYear,
+            passoutYear
         });
+
         await newUserProfile.save();
 
+        // 15. Generate token using your existing utility
         const token = generateToken(newUser._id, newUser.email);
+
         res.cookie("token", token, {
             ...COOKIE_SPEC,
             maxAge: 30 * 24 * 60 * 60 * 1000
         });
 
-        return res.status(201).json({
-            ...newUser.toJSON(),
-            profile: newUserProfile.toJSON()
-        });
+        // 16. Send response
+        return send_data(
+            res,
+            201,
+            {
+                ...newUser.toJSON(),
+                profile: newUserProfile.toJSON()
+            },
+            "Student registered successfully. Account pending Admin activation."
+        );
 
     } catch (err) {
-        printErrorLog("Auth controller", "signUpNewStudent", err);
-        return res.status(500).json({ message: "Internal Server Error", error: err.message });
+        printErrorLog("Auth Controller", "signUpNewStudent", err);
+
+        if (err.code === 11000) {
+            return send_error(
+                res, 409, "Duplicate record",
+                "Email or PRN is already registered."
+            );
+        }
+
+        return send_error(
+            res, 500, err,
+            "Internal server error during student registration."
+        );
     }
 };
 
@@ -229,52 +281,197 @@ export const signOutUser = async (req, res) => {
     return res.status(200).json({ message: "Logged out successfully" });
 }
 
-export const updateProfilePic = async (req, res) => {
+export const createStaffAndSendInvite = async (req, res) => {
     try {
-        const user = await User.findOne({ email: req.user?.email });
-        if (req.body?.profilepic) {
-            console.log("Towards updating the profile pic for\n", req.user);
-            await User.updateOne(
-                { _id: req.user._id },
-                {
-                    $set: { profilepic: req.body.profilepic },
-                }
+        const { email, name, phone, designation, departmentId } = req.body;
+
+        console.log(req.body);
+
+        // 1. Validate required fields
+        if (
+            typeof email !== "string" || !email.trim() ||
+            typeof name !== "string" || !name.trim() ||
+            typeof phone !== "string" || !phone.trim() ||
+            typeof designation !== "string" || !designation.trim() ||
+            typeof departmentId !== "string" || !departmentId.trim()
+        ) {
+            return send_error(
+                res,
+                400,
+                "Missing or invalid required fields.",
+                "Email, name, phone number, designation, and departmentId are required."
             );
-            // console.log("profile set in the db done!");
-            const updatedUser = await User.findOne({ email: req.user?.email });
-            console.log("Profile Pic: ", req.body.profilepic);
-
-            // console.log("Upadated USERDETAILS: ", updatedUser);
-            return res.send(updatedUser);
         }
-        // console.log("Body of updateprofile: ", req.body)
-        if (!req.body.base64) return res.send({ "message": "No profile pic selected!" });
 
+        const normalizedEmail = email.trim().toLowerCase();
+        const normalizedName = name.trim();
+        const normalizedPhone = phone.trim();
+        const normalizedDesignation = designation.trim().toUpperCase();
 
-        //when teh user have his/her own img from storage
-        const filePath = req.body.base64;
+        // 2. Validate email format
+        const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
-        const result = await cloudinary.uploader.upload(filePath, {
-            public_id: `${req.user._id}`,
-            overwrite: true,
-            folder: "samples/test1",
+        if (!emailRegex.test(normalizedEmail)) {
+            return send_error(res, 400, "Invalid email format.", "Fail");
+        }
+
+        // 3. Check if user already exists
+        const existingUser = await User.findOne({ email: normalizedEmail });
+
+        if (existingUser) {
+            return send_error(
+                res,
+                409,
+                "A user with this email already exists.",
+                "Fail"
+            );
+        }
+
+        // 4. Verify department exists and is active
+        const department = await Department.findOne({
+            _id: departmentId,
+            isActive: true
         });
-        // const data = await result.json();
-        // console.log("dAta: ", result);
-        // console.log("Req body: ", filePath);
-        // cloudinary
 
-        await User.updateOne(
-            { _id: user._id },
-            {
-                $set: { profilepic: result.secure_url },
-            }
+        if (!department) {
+            return send_error(
+                res,
+                404,
+                "Selected department does not exist or is inactive.",
+                "Fail"
+            );
+        }
+
+        // 5. Verify correct designation
+        if (!designations().includes(normalizedDesignation)) {
+            return send_error(
+                res,
+                400,
+                `${designation} is not a valid designation.`,
+                "Fail"
+            );
+        }
+
+        // 6. Create base User record
+        const newUser = await User.create({
+            email: normalizedEmail,
+            role: "staff"
+        });
+
+        console.log(`User created: ${newUser._id}`);
+
+        // 7. Create linked StaffProfile record
+        let staffProfile;
+
+        try {
+            staffProfile = await StaffProfile.create({
+                userId: newUser._id,
+                name: normalizedName,
+                phone: normalizedPhone,
+                departmentId: department._id,
+                designation: normalizedDesignation
+            });
+        } catch (err) {
+            // Roll back User creation if StaffProfile creation fails
+            await User.findByIdAndDelete(newUser._id);
+            throw err;
+        }
+
+        // 8. Generate invite token
+        const inviteToken = passwordToken(
+            newUser._id,
+            newUser.email,
+            "staff-invite"
         );
-        const updatedUser = await User.findOne({ email: req.user?.email });
-        // fs.unlinkSync(filePath);
-        return res.send(updatedUser);
+
+        // 9. Build frontend link
+        const clientUrl = process.env.CLIENT || "http://localhost:5173";
+
+        const inviteLink = `${clientUrl}/signup/staff/create-password?token=${encodeURIComponent(inviteToken)}`;
+
+        // 10. Send invite email
+        await sendEmail({
+            to: newUser.email,
+            subject: "CampusDesk: Set Password",
+            text: "",
+            html: passwordInvite({
+                name: staffProfile.name,
+                text: "Please click below to set your password for your account.",
+                inviteLink
+            })
+        });
+
+        return send_data(
+            res,
+            201,
+            {
+                userId: newUser._id,
+                email: newUser.email
+            },
+            "Staff created and password setup email sent."
+        );
 
     } catch (err) {
-        return res.status(304).send(err);
+        console.error("Error in createStaffAndSendInvite:", err);
+
+        return send_error(
+            res,
+            500,
+            err.message,
+            "Failed to create staff or send invite email."
+        );
     }
 };
+
+
+// export const updateProfilePic = async (req, res) => {
+//     try {
+//         const user = await User.findOne({ email: req.user?.email });
+//         if (req.body?.profilepic) {
+//             console.log("Towards updating the profile pic for\n", req.user);
+//             await User.updateOne(
+//                 { _id: req.user._id },
+//                 {
+//                     $set: { profilepic: req.body.profilepic },
+//                 }
+//             );
+//             // console.log("profile set in the db done!");
+//             const updatedUser = await User.findOne({ email: req.user?.email });
+//             console.log("Profile Pic: ", req.body.profilepic);
+
+//             // console.log("Upadated USERDETAILS: ", updatedUser);
+//             return res.send(updatedUser);
+//         }
+//         // console.log("Body of updateprofile: ", req.body)
+//         if (!req.body.base64) return res.send({ "message": "No profile pic selected!" });
+
+
+//         //when teh user have his/her own img from storage
+//         const filePath = req.body.base64;
+
+//         const result = await cloudinary.uploader.upload(filePath, {
+//             public_id: `${req.user._id}`,
+//             overwrite: true,
+//             folder: "samples/test1",
+//         });
+//         // const data = await result.json();
+//         // console.log("dAta: ", result);
+//         // console.log("Req body: ", filePath);
+//         // cloudinary
+
+//         await User.updateOne(
+//             { _id: user._id },
+//             {
+//                 $set: { profilepic: result.secure_url },
+//             }
+//         );
+//         const updatedUser = await User.findOne({ email: req.user?.email });
+//         // fs.unlinkSync(filePath);
+//         return res.send(updatedUser);
+
+//     } catch (err) {
+//         return res.status(304).send(err);
+//     }
+// };
+
+

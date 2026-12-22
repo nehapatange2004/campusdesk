@@ -1,9 +1,15 @@
 import express, { json } from "express";
 import authRouter from "./routes/auth.js";
+import departmentRouter from "./routes/department.js"
 import mongoose from "mongoose";
 import cors from "cors";
 import dotenv from "dotenv";
 import cookieParser from "cookie-parser";
+import { sendEmail } from "./utils/mail.js";
+import { hashPassword } from "./utils/auth.js";
+import { send_error } from "./utils/send_response.js";
+// import { addUser } from "./controllers/auth.js";
+import { seedDB } from "./utils/add_departments.js";
 // import User from "./models/User.js";
 // import { hashPassword } from "./utils/auth.utils.js";
 // import messageRoute from "./routes/message.route.js";
@@ -27,14 +33,18 @@ mongoose
     })
     .catch((err) => console.log("Error: ", err));
 
-app.get('/', (req, res) => {
+app.get('/', async (req, res) => {
     try {
+        // const hashedPassword = await hashPassword("admin123");
+        // console.log(hashedPassword);
+        // await addUser("admin@campusdesk.com", "admin", hashedPassword);
         return res.status(200).json({ "message": "Server is up and running!" });
     } catch (err) {
-        return res.sendStatus(400).json({ "message": "Server is up but a problem in request", "error": err });
+        return send_error(res, 500, err, "Internal Server Error")
     }
 });
 
+app.use("/api/departments", departmentRouter);
 app.use("/api/auth", authRouter);
 
 app.listen(PORT, () => {

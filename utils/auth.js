@@ -5,7 +5,7 @@ dotenv.config();
 
 const JWT_SECRET_KEY = process.env.JWT_SECRET_KEY;
 export const hashPassword = async (password) => {
-    // create hash of the brand new password set by user
+  // create hash of the brand new password set by user
   const salt = await bcrypt.genSalt(10);
   return await bcrypt.hash(password, salt);
 };
@@ -21,11 +21,21 @@ export const comparePasswords = async (pass1, hash) => {
   }
 };
 export const generateToken = (userId, email) => {
-    //Generate token which will be stored by the client
-  const token = jwt.sign({ userId, email}, JWT_SECRET_KEY, {
+  //Generate token which will be stored by the client
+  const token = jwt.sign({ userId, email }, JWT_SECRET_KEY, {
     expiresIn: "30d",
   });
   console.log(token);
+  return token;
+};
+export const passwordToken = (userId, email, purpose) => {
+  //Generate token to change or set passwords
+  return jwt.sign(
+    { userId, email, purpose },
+    process.env.JWT_SECRET_KEY,
+    { expiresIn: "24h" }
+  );
+  // console.log("", token);
   return token;
 };
 
