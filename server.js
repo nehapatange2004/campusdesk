@@ -50,3 +50,4 @@ app.use("/api/auth", authRouter);
 app.listen(PORT, () => {
     console.log(`Server running on ${process.env.DOMAIN}:${PORT}`);
 });
+export default app;
