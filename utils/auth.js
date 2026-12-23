@@ -14,32 +14,40 @@ export const comparePasswords = async (pass1, hash) => {
   //we compare the plain text password witht the hashed stored in db!
   try {
     const isMatch = await bcrypt.compare(pass1, hash);
-    console.log("isMatch1: ", isMatch);
+    // console.log("isMatch1: ", isMatch);
     return isMatch;
   } catch (err) {
     console.log("Error: ", err);
   }
 };
+
 export const generateToken = (userId, email) => {
   //Generate token which will be stored by the client
   const token = jwt.sign({ userId, email }, JWT_SECRET_KEY, {
     expiresIn: "30d",
   });
-  console.log(token);
+  // console.log(token);
   return token;
 };
+
 export const passwordToken = (userId, email, purpose) => {
   //Generate token to change or set passwords
-  return jwt.sign(
+  const inviteToken = jwt.sign(
     { userId, email, purpose },
     process.env.JWT_SECRET_KEY,
     { expiresIn: "24h" }
   );
-  // console.log("", token);
-  return token;
+  console.log(`password Invite Toeken:\n${inviteToken}`)
+  return inviteToken;
 };
 
+export const comparePasswordWithConfirmPassword = (password, confirmPassword) => {
+  if (!password || !confirmPassword || password !== confirmPassword) {
+    return false;
+  }
+  return true;
 
+}
 // generateToken(8765, "wiyewuieywi@sdhkhsdks.232jbdjsbd");
 // verifyToken();
 

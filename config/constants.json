@@ -1,5 +1,5 @@
-export default function designations() {
-    return [
+{
+"designations": [
         "PRINCIPAL",
         "VICE_PRINCIPAL",
         "HEAD_OF_DEPARTMENT",

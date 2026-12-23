@@ -1,6 +1,7 @@
 import { printErrorLog } from "../utils/logger.js";
 import {
     comparePasswords,
+    comparePasswordWithConfirmPassword,
     generateToken,
     hashPassword,
     passwordToken,
@@ -14,7 +15,7 @@ import dotenv from "dotenv";
 import Department from "../models/Department.js";
 import { passwordInvite, sendEmail } from "../utils/mail.js";
 import { send_data, send_error } from "../utils/send_response.js";
-import designations from "../constants/designations.js";
+import constants from "../config/constants.json" with { type: 'json' };
 dotenv.config();
 // cloudinary.config({
 //   cloud_name: process.env.CLOUD_NAME,
@@ -35,12 +36,12 @@ const COOKIE_SPEC = {
 //         return res.json(err);
 //     }
 // }
-
+const designations = constants["designations"];
 export const signInUser = async (req, res) => {
     try {
-        console.log(req.body.name);
-        console.log(req.body.email);
-        console.log(req.body.password);
+        // console.log(req.body.name);
+        // console.log(req.body.email);
+        // console.log(req.body.password);
         const email = req.body?.email.trim().toLowerCase();
         const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
         if (!(emailRegex.test(email))) return res.status(401).json({ message: "Invalid email" });
@@ -285,7 +286,7 @@ export const createStaffAndSendInvite = async (req, res) => {
     try {
         const { email, name, phone, designation, departmentId } = req.body;
 
-        console.log(req.body);
+        // console.log(req.body);
 
         // 1. Validate required fields
         if (
@@ -358,7 +359,7 @@ export const createStaffAndSendInvite = async (req, res) => {
             role: "staff"
         });
 
-        console.log(`User created: ${newUser._id}`);
+        // console.log(`User created: ${newUser._id}`);
 
         // 7. Create linked StaffProfile record
         let staffProfile;
@@ -423,7 +424,132 @@ export const createStaffAndSendInvite = async (req, res) => {
     }
 };
 
+export const setPasswordForNewStaffViaInviteLink = async (req, res) => {
+    try {
 
+        // Validate password & confirmPassword
+        const { password, confirmPassword } = req.body;
+        if (!comparePasswordWithConfirmPassword(password, confirmPassword)) {
+            return send_error(res, 404, "Fail", "password and confirmPassword are required and must match");
+        }
+
+        const decoded = req.decodedToken;
+        // Find the invited user by ID or email from token payload
+        const user = await User.findById(decoded.userId || decoded.id);
+        if (!user) {
+            return send_error(res, 404, "Fail", "Invited user account not found");
+        }
+
+        // Prevent reusing the link if password already set
+        if (user.passwordHash) {
+            return send_error(res, 400, "Fail", "Account is already activated. Please log in.");
+        }
+
+        // Hash and save the new password
+        user.passwordHash = await hashPassword(password);
+        user.isActive = true;
+        await user.save();
+
+        return send_data(
+            res,
+            200,
+            {
+                userId: user._id,
+                email: user.email,
+            },
+            "Password set successfully! You can now log in."
+        );
+    } catch (err) {
+        printErrorLog("Auth controller", "setPasswordForStaffViaInviteLink", err)
+        return send_error(res, 500, "Fail", "Internal Server Error");
+    }
+}
+
+export const resetPassword = async (req, res) => {
+    try {
+        // Validate password & confirmPassword
+        const { password, confirmPassword } = req.body;
+        if (!comparePasswordWithConfirmPassword(password, confirmPassword)) {
+            return send_error(res, 404, "Fail", "password and confirmPassword are required and must match");
+        }
+        const decoded = req.decodedToken;
+        // Find the invited user by ID or email from token payload
+        const user = await User.findById(decoded.userId || decoded.id);
+        if (!user) {
+            return send_error(res, 404, "Fail", "Invited user account not found");
+        }
+
+        // Hash and save the new password
+        user.passwordHash = await hashPassword(password);
+        await user.save();
+
+        return send_data(
+            res,
+            200,
+            {
+                userId: user._id,
+                email: user.email,
+            },
+            "Password set successfully! You can now log in."
+        );
+
+    } catch (err) {
+        printErrorLog("Auth Controller", "resetPassword", err);
+        return send_error(res, 500, "Fail", "Internal Server Error");
+    }
+}
+
+export const requestResetPasswordLink = async (req, res) => {
+    try {
+        if (!req.body || !req.body.email) {
+            return send_error(res, 400, "Email required", "Invalid Email")
+        }
+        const email = req.body?.email.trim().toLowerCase();
+        const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+        if (!(emailRegex.test(email))) return res.status(401).json({ message: "Invalid email" });
+
+        const user = await User.findOne({ email: email });
+
+        if (user.role === "student") {
+            await user.populate("studentProfile");
+        } else if (user.role === "staff") {
+            await user.populate("staffProfile");
+        }
+
+        if (!user) return send_error(res, 404, "NOT FOUND", "User not found");
+
+        const inviteToken = passwordToken(user._id, user.email, "reset-password");
+
+        const clientUrl = process.env.CLIENT || "http://localhost:5173";
+
+        const inviteLink = `${clientUrl}/reset-password?token=${encodeURIComponent(inviteToken)}`;
+
+        // 10. Send invite email
+        await sendEmail({
+            to: user.email,
+            subject: "CampusDesk: Reset Password",
+            text: "",
+            html: passwordInvite({
+                name: "",
+                text: "Please click below to set your password for your account.",
+                inviteLink
+            })
+        });
+
+
+        return send_data(
+            res,
+            201,
+            {
+                email: user.email
+            },
+            "If account with this email exits, it will receive the reset link in a while."
+        );
+    } catch (err) {
+        printErrorLog("Auth Controller", "requestResetPasswordLink", err);
+        return send_error(res, 500, "Fail", "Internal Server Error");
+    }
+}
 // export const updateProfilePic = async (req, res) => {
 //     try {
 //         const user = await User.findOne({ email: req.user?.email });

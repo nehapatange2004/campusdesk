@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import designations from "../constants/designations.js";
+import constants from "../config/constants.json" with { type: 'json' };
 
 const StaffProfileSchema = new mongoose.Schema(
     {
@@ -30,30 +30,7 @@ const StaffProfileSchema = new mongoose.Schema(
 
         designation: {
             type: String,
-            enum: [
-                "PRINCIPAL",
-                "VICE_PRINCIPAL",
-                "HEAD_OF_DEPARTMENT",
-                "DEPUTY_HOD",
-                "DEAN",
-                "REGISTRAR",
-                "DEPUTY_REGISTRAR",
-                "ASSISTANT_REGISTRAR",
-                "ADMINISTRATIVE_OFFICER",
-                "OFFICE_SUPERINTENDENT",
-                "SENIOR_CLERK",
-                "JUNIOR_CLERK",
-                "STUDENT_SECTION_OFFICER",
-                "EXAMINATION_OFFICER",
-                "CONTROLLER_OF_EXAMINATIONS",
-                "ASSISTANT_CONTROLLER_OF_EXAMINATIONS",
-                "EXAMINATION_CELL_COORDINATOR",
-                "ACCOUNTS_OFFICER",
-                "SCHOLARSHIP_OFFICER",
-                "ASSISTANT_PROFESSOR",
-                "ASSOCIATE_PROFESSOR",
-                "PROFESSOR"
-            ],
+            enum: constants["designations"],
             required: true
         }
     },

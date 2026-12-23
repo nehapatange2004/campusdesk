@@ -2,27 +2,33 @@ import express from "express";
 // import multer from "multer";
 import {
     signInUser,
-    // signUpNewStaff,
     createStaffAndSendInvite,
     signUpNewStudent,
     //   updateProfilePic,
-    signOutUser
+    signOutUser,
+    setPasswordForNewStaffViaInviteLink,
+    resetPassword,
+    requestResetPasswordLink
 } from "../controllers/auth.js";
-import { directSignupByRole, protectedRoute, verifytokenOfSignupStaffInviteLink } from "../middlewares/auth.js";
+import { protectedRoute, verifyPasswordToken } from "../middlewares/auth.js";
 import { isAdmin } from "../middlewares/rbac.js";
 import { send_data } from "../utils/send_response.js";
 const router = express.Router();
 
-router.post("/signin", signInUser);
-router.post("/signup", directSignupByRole);
 router.post("/signup/student", signUpNewStudent);
-router.post("/signup/staff",protectedRoute , isAdmin, createStaffAndSendInvite);
-router.post("/staff/create-password", verifytokenOfSignupStaffInviteLink);
+router.post("/signup/staff", protectedRoute, isAdmin, createStaffAndSendInvite);
+
+router.post("/staff/create-password", verifyPasswordToken, setPasswordForNewStaffViaInviteLink);
+router.post("/request-reset-password-link", requestResetPasswordLink);
+router.post("/reset-password", verifyPasswordToken, resetPassword);
+
+router.post("/signin", signInUser);
 
 router.get("/signout", signOutUser);
 
-router.get("/dash", protectedRoute, async (req, res) => {
-    console.log("USERDETAILS: ", req.user);
+// Fetch user detail - helpful when screen freshed
+router.get("/me", protectedRoute, async (req, res) => {
+    // console.log("USERDETAILS: ", req.user);
     return send_data(res, 200, req.user, "User Details Fetched")
 });
 

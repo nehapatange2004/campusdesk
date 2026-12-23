@@ -44,7 +44,7 @@ app.get('/', async (req, res) => {
     }
 });
 
-app.use("/api/departments", departmentRouter);
+app.use("/api/department", departmentRouter);
 app.use("/api/auth", authRouter);
 
 app.listen(PORT, () => {
