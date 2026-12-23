@@ -1,49 +1,171 @@
-
 ---------------x-----------------------x-------------------x----------------------------
 ### AUTH ROUTES:
 ---------------x-----------------------x-------------------x----------------------------
+
 POST: /api/auth/signup/student
 
     Student:
     {
-        "email": "riya@saegmail.com",
+        "email": "riya@example.com",
         "password": "password",
-        "role": "student",
-        "prn": "12345678H",
         "name": "Riya Roy",
-        "phone": 8759302789,
-        "admissionYear": 2023,
-        "department": "computer",
+        "phone": "8759302789",
+        "departmentId": "DEPARTMENT_OBJECT_ID",
+        "prn": "12345678H",
         "currentYear": 4,
+        "admissionYear": 2023,
         "passoutYear": 2027
     }
 
+    Notes:
+    - Public route.
+    - Role is automatically assigned as "student".
+    - Student account is initially inactive.
+    - Admin must activate the account separately.
 
-POST: /api/auth/signup/student
+
+POST: /api/auth/signup/staff
+
     Staff:
     {
-        "email": "Priya@gmail.com",
-        "password": "password",
-        "role": "staff",
-        "staffId": "321Priyasharma",
+        "email": "priya@example.com",
         "name": "Sarika Kulkarni",
-        "phone": 1234567890,
-        "position": "hod",
-        "department": "computer"
+        "phone": "1234567890",
+        "designation": "HEAD_OF_DEPARTMENT",
+        "departmentId": "DEPARTMENT_OBJECT_ID"
     }
+
+    Notes:
+    - Admin only.
+    - Role is automatically assigned as "staff".
+    - Staff account and StaffProfile are created.
+    - Invitation email is sent to set the password.
+    - Password is not provided during staff creation.
+
+
+POST: /api/auth/staff/create-password
+
+    Staff:
+    {
+        "token": "PASSWORD_SETUP_TOKEN",
+        "password": "password",
+        "confirmPassword": "password"
+    }
+
+    Notes:
+    - Used by newly invited staff members.
+    - Token can be provided through the request body or query string.
+    - Requires a valid password setup token.
+
 
 POST: /api/auth/signin
+
+    User:
     {
-        "email": "riya@saegmail.com", 
-        "password":"password"
+        "email": "riya@example.com",
+        "password": "password"
     }
 
-GET: /api/auth/dash
+    Notes:
+    - Used by students, staff, and Admin.
+    - Inactive accounts cannot sign in.
 
+
+GET: /api/auth/me
+
+    Notes:
+    - Requires authentication.
+    - Returns combined User and role-specific profile details.
+    - Used to fetch the currently logged-in user's information.
+
+
+GET: /api/auth/signout
+
+    Notes:
+    - Signs out the currently authenticated user.
+
+
+POST: /api/auth/request-reset-password-link
+
+    User:
+    {
+        "email": "riya@example.com"
+    }
+
+    Notes:
+    - Requests a password reset link.
+
+
+POST: /api/auth/reset-password
+
+    User:
+    {
+        "token": "PASSWORD_RESET_TOKEN",
+        "password": "newpassword",
+        "confirmPassword": "newpassword"
+    }
+
+    Notes:
+    - Requires a valid password reset token.
+    - Token can be provided through the request body or query string.
 
 
 ---------------x-----------------------x-------------------x----------------------------
- ROUTES:
+### DEPARTMENT ROUTES:
 ---------------x-----------------------x-------------------x----------------------------
 
+GET: /api/department/
 
+    Notes:
+    - Returns all departments and available designations.
+    - Used to populate department and designation dropdowns.
+    - Returns both active and inactive departments.
+
+
+---------------x-----------------------x-------------------x----------------------------
+### RESPONSE FORMAT:
+---------------x-----------------------x-------------------x----------------------------
+
+SUCCESS:
+
+    {
+        "data": {},
+        "message": "Success message",
+        "status": "Success"
+    }
+
+
+ERROR:
+
+    {
+        "error": "Error details",
+        "message": "Error message",
+        "status": "Fail"
+    }
+
+
+---------------x-----------------------x-------------------x----------------------------
+### IMPORTANT NOTES:
+---------------x-----------------------x-------------------x----------------------------
+
+1. Do not send "role" during Student Signup or Staff Creation.
+   The backend assigns the role.
+
+2. Student accounts are created as inactive.
+   Admin activation is handled separately.
+
+3. Staff accounts are created by Admin.
+   Staff sets their password using the invitation link.
+
+4. departmentId must contain a valid Department ObjectId.
+
+5. Use the designations returned by GET /api/department/.
+   Do not hardcode designation values in the frontend.
+
+6. Authentication requests should use the configured Axios instance
+   with withCredentials enabled if cookie-based authentication is used.
+
+7. Fetch /api/auth/me when the application loads or refreshes
+   to restore the current user's information.
+
+---------------x-----------------------x-------------------x----------------------------
