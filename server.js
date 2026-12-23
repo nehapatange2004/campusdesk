@@ -13,8 +13,41 @@ import { seedDB } from "./utils/add_departments.js";
 // import User from "./models/User.js";
 // import { hashPassword } from "./utils/auth.utils.js";
 // import messageRoute from "./routes/message.route.js";
+import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 dotenv.config();
 const app = express();
+
+// Trust Vercel's reverse proxy so req.ip gets the real user IP
+app.set('trust proxy', 1);
+
+const userRateLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 minute window
+    max: 10, // Limit each user/IP to 60 requests per minute
+    standardHeaders: true, // satndard header sent so user can track how many are remaining
+    legacyHeaders: false,
+
+    keyGenerator: (req) => {
+        // check for logged in user otherwise the ip
+        if (req.user && req.user._id) {
+            return req.user._id.toString();
+        }
+        return ipKeyGenerator(req.ip);
+    },
+
+    handler: (req, res, next, options) => {
+        // Adjust the parameter order below if your send_response signature differs
+        return send_error(
+            res,
+            429,
+            "Too many requests. Try again in a minute.",
+        );
+    },
+});
+
+//  Apply at the very entry point before all routes
+app.use(userRateLimiter);
+
+
 app.use(express.json());
 app.use(cookieParser());
 

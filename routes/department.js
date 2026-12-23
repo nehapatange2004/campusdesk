@@ -8,7 +8,7 @@ router.get("/", async (req, res) => {
     try {
 
         const departments = await Department.find();
-        console.log(departments)
+        // console.log(departments)
         return send_data(res, 200, { departments, designations: constants.designations }, "Sucess");
     } catch (err) {
         return send_error(res, 500, err, "Internal Server error");
