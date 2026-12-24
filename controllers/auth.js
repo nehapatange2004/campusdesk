@@ -344,7 +344,7 @@ export const createStaffAndSendInvite = async (req, res) => {
         }
 
         // 5. Verify correct designation
-        if (!designations().includes(normalizedDesignation)) {
+        if (!designations.includes(normalizedDesignation)) {
             return send_error(
                 res,
                 400,

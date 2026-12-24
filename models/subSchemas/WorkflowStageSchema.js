@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
-import designations from "../../constants/designations.js";
+import constants from "../config/constants.json" with { type: 'json' };
+
+const designations = constants["designations"]
 
 const workflowStageSchema = new mongoose.Schema({
 
