@@ -17,6 +17,19 @@ import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 dotenv.config();
 const app = express();
 
+const allowedOrigins = [
+    "http://localhost:5173", // Vite default port in local
+    process.env.DOMAIN
+];
+
+app.use(cors({
+    origin: allowedOrigins,
+    credentials: true // Allows cookies and authorization headers to be sent
+}));
+
+app.use(express.json());
+app.use(cookieParser());
+
 // Trust Vercel's reverse proxy so req.ip gets the real user IP
 app.set('trust proxy', 1);
 
@@ -46,22 +59,6 @@ const userRateLimiter = rateLimit({
 
 //  Apply at the very entry point before all routes
 app.use(userRateLimiter);
-
-
-const allowedOrigins = [
-    "http://localhost:5173", // Vite default port in local
-    process.env.DOMAIN
-];
-
-
-
-app.use(express.json());
-app.use(cookieParser());
-
-app.use(cors({
-    origin: allowedOrigins,
-    credentials: true // Allows cookies and authorization headers to be sent
-}));
 
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_CONNECTION_STRING;
