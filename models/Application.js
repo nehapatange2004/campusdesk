@@ -7,11 +7,11 @@ const applicationSchema = new mongoose.Schema({
 
     // Unique tracking number generated
     // for every submitted application
-    applicationNumber: {
-        type: String,
-        required: true,
-        unique: true
-    },
+    // applicationNumber: {
+    //     type: String,
+    //     required: true,
+    //     unique: true
+    // },
 
     // Reference to the student who
     // submitted the application
@@ -26,6 +26,13 @@ const applicationSchema = new mongoose.Schema({
     document: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "Document",
+        required: true
+    },
+
+    //Mode of delivery
+    deliveryMode: {
+        type: String,
+        enum: ["SOFT_COPY", "HARD_COPY"],
         required: true
     },
 
@@ -59,7 +66,9 @@ const applicationSchema = new mongoose.Schema({
             "IN_REVIEW",
             "APPROVED",
             "REJECTED",
-            "ISSUED"
+            "ISSUED",
+            "AWAITING_COLLECTION",
+            "COLLECTED"
         ],
         default: "PENDING"
     },

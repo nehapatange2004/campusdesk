@@ -24,15 +24,15 @@ const issuedDocumentSchema = new mongoose.Schema({
     // public document verification
     verificationId: {
         type: String,
-        required: true,
+        // required: true,
         unique: true
     },
 
     // URL of the generated certificate
     // stored in cloud storage
     fileUrl: {
-        type: String,
-        required: true
+        type: String
+        // required: true
     },
 
     // Cloudinary identifier used
@@ -77,6 +77,11 @@ const issuedDocumentSchema = new mongoose.Schema({
     // Reason for revoking the document
     revocationReason: {
         type: String
+    },
+
+    collectionOTP: {
+        type: String,
+        default: null
     }
 
 }, {

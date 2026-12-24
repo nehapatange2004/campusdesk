@@ -55,8 +55,15 @@ const documentSchema = new mongoose.Schema({
     isLocked: {
         type: Boolean,
         default: false
+    },
+    deliveryMode: {
+        type: String,
+        enum: ["SOFT_COPY", "HARD_COPY"],
+        // required: true
+    },
+    htmlTemplate: {
+        type: String,
     }
-
 }, {
     timestamps: true
 });

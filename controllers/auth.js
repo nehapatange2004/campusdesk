@@ -80,7 +80,7 @@ export const signInUser = async (req, res) => {
         return send_data(res, 200, signInUserResponse, "Signin Sucessful")
     } catch (err) {
         console.log("Error while getting data from mongo: ", err);
-        printErrorLog("Auth Controller ", SigninUser, err)
+        printErrorLog("Auth Controller ", "SigninUser", err)
         return send_error(res, 500, err, "Internal Server Error")
     }
 };
