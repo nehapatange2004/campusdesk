@@ -48,13 +48,19 @@ const userRateLimiter = rateLimit({
 app.use(userRateLimiter);
 
 
+const allowedOrigins = [
+    "http://localhost:5173", // Vite default port in local
+    process.env.DOMAIN
+];
+
+
+
 app.use(express.json());
 app.use(cookieParser());
 
 app.use(cors({
-    origin:
-        process.env.CLIENT || 'http://localhost:5173', // frontend URL
-    credentials: true,                                   // Automatically sets Access-Control-Allow-Credentials
+    origin: allowedOrigins,
+    credentials: true // Allows cookies and authorization headers to be sent
 }));
 
 const PORT = process.env.PORT || 5000;

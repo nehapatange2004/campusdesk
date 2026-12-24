@@ -22,10 +22,11 @@ dotenv.config();
 //   api_secret: process.env.API_SECRET,
 //   api_key: process.env.API_KEY,
 // });
+const isProduction = process.env.isProduction === '1'
 const COOKIE_SPEC = {
     httpOnly: true,                 // Prevents frontend JavaScript from accessing the cookie (blocks XSS attacks)
-    secure: process.env.NODE_ENV === "PROD", // Enforces HTTPS only in production environments
-    sameSite: "strict",             // Protects against CSRF attacks
+    secure: isProduction, // Enforces HTTPS only in production environments
+    sameSite: isProduction? "none": "lax",             // Protects against CSRF attacks
 }
 
 // export const addUser = async (email, role, passwordHash) => {
