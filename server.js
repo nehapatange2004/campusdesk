@@ -53,7 +53,7 @@ app.use(cookieParser());
 
 app.use(cors({
     origin:
-        process.env.CLIENT || 'http://localhost:5500', // frontend URL
+        process.env.CLIENT || 'http://localhost:5173', // frontend URL
     credentials: true,                                   // Automatically sets Access-Control-Allow-Credentials
 }));
 
