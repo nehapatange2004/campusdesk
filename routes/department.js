@@ -1,7 +1,7 @@
 import express from "express"
 import { isAdmin } from "../middlewares/rbac.js";
 import { protectedRoute } from "../middlewares/auth.js";
-import { createNewDepartment, getAllDepartments, getDepartmentById, updateDepartmentDetails } from "../controllers/document.js";
+import { createNewDepartment, getAllDepartments, getDepartmentById, updateDepartmentDetails } from "../controllers/department.js";
 
 const router = express.Router();
 
