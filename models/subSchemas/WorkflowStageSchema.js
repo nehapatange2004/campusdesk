@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import constants from "../config/constants.json" with { type: 'json' };
+import constants from "../../config/constants.json" with { type: 'json' };
 
 const designations = constants["designations"]
 

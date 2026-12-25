@@ -1,10 +1,12 @@
-import express, { json } from "express";
+import express, { application, json } from "express";
 
 import authRouter from "./routes/auth.js";
 import departmentRouter from "./routes/department.js"
 import studentRouter from "./routes/student.js"
 import staffRouter from "./routes/staff.js"
 import fieldTypeRouter from "./routes/fieldtype.js"
+import documentRoutes from "./routes/document.js"
+import applicationRouter from "./routes/application.js"
 
 import mongoose from "mongoose";
 import cors from "cors";
@@ -92,6 +94,8 @@ app.use("/api/auth", authRouter);
 app.use("/api/student", studentRouter);
 app.use("/api/staff", staffRouter);
 app.use("/api/field-types", fieldTypeRouter);
+// app.use("/api/document", documentRoutes);
+// app.use("/api/application", applicationRouter);
 
 app.listen(PORT, () => {
     console.log(`Server running on ${process.env.DOMAIN}:${PORT}`);
