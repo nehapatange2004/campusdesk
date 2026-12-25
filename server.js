@@ -4,6 +4,7 @@ import authRouter from "./routes/auth.js";
 import departmentRouter from "./routes/department.js"
 import studentRouter from "./routes/student.js"
 import staffRouter from "./routes/staff.js"
+import fieldTypeRouter from "./routes/fieldtype.js"
 
 import mongoose from "mongoose";
 import cors from "cors";
@@ -18,6 +19,7 @@ import { seedDB } from "./utils/add_departments.js";
 // import { hashPassword } from "./utils/auth.utils.js";
 // import messageRoute from "./routes/message.route.js";
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
+import { seedFieldTypes } from "./config/seedFieldTypes.js";
 dotenv.config();
 const app = express();
 
@@ -77,7 +79,8 @@ app.get('/', async (req, res) => {
     try {
         // const hashedPassword = await hashPassword("admin123");
         // console.log(hashedPassword);
-        // await addUser("admin@campusdesk.com", "admin", hashedPassword);
+        // // await addUser("admin@campusdesk.com", "admin", hashedPassword);
+        // await seedFieldTypes();
         return res.status(200).json({ "message": "Server is up and running!" });
     } catch (err) {
         return send_error(res, 500, err, "Internal Server Error")
@@ -88,6 +91,7 @@ app.use("/api/department", departmentRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/student", studentRouter);
 app.use("/api/staff", staffRouter);
+app.use("/api/field-types", fieldTypeRouter);
 
 app.listen(PORT, () => {
     console.log(`Server running on ${process.env.DOMAIN}:${PORT}`);

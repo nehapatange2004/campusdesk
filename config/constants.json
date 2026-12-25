@@ -1,5 +1,5 @@
 {
-"designations": [
+    "designations": [
         "PRINCIPAL",
         "VICE_PRINCIPAL",
         "HEAD_OF_DEPARTMENT",
@@ -22,5 +22,68 @@
         "ASSISTANT_PROFESSOR",
         "ASSOCIATE_PROFESSOR",
         "PROFESSOR"
+    ],
+
+    "defaultFieldTypes": [
+        {
+            "name": "Short Text",
+            "inputType": "text",
+            "validation": {
+                "minLength": 1,
+                "maxLength": 255
+            },
+            "isActive": true
+        },
+        {
+            "name": "Number",
+            "inputType": "number",
+            "validation": {
+                "min": 0
+            },
+            "isActive": true
+        },
+        {
+            "name": "Date",
+            "inputType": "date",
+            "validation": {},
+            "isActive": true
+        },
+        {
+            "name": "Email Address",
+            "inputType": "email",
+            "validation": {
+                "maxLength": 254,
+                "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+            },
+            "isActive": true
+        },
+        {
+            "name": "Long Text",
+            "inputType": "textarea",
+            "validation": {
+                "minLength": 1,
+                "maxLength": 2000
+            },
+            "isActive": true
+        },
+        {
+            "name": "Dropdown Select",
+            "inputType": "select",
+            "validation": {},
+            "isActive": true
+        },
+        {
+            "name": "Checkbox",
+            "inputType": "checkbox",
+            "validation": {},
+            "isActive": true
+        },
+        {
+            "name": "File Upload",
+            "inputType": "file",
+            "validation": {},
+            "isActive": true
+        }
     ]
+
 }
