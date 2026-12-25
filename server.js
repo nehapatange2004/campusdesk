@@ -1,7 +1,10 @@
 import express, { json } from "express";
+
 import authRouter from "./routes/auth.js";
 import departmentRouter from "./routes/department.js"
 import studentRouter from "./routes/student.js"
+import staffRouter from "./routes/staff.js"
+
 import mongoose from "mongoose";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -84,6 +87,7 @@ app.get('/', async (req, res) => {
 app.use("/api/department", departmentRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/student", studentRouter);
+app.use("/api/staff", staffRouter);
 
 app.listen(PORT, () => {
     console.log(`Server running on ${process.env.DOMAIN}:${PORT}`);
