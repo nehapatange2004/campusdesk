@@ -269,6 +269,7 @@ export const updateStudentProfile = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
+
 // PATCH /api/students/:studentId/status - Activate/deactivate student (Admin)
 export const updateStudentStatus = async (req, res) => {
     try {
