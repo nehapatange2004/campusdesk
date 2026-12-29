@@ -45,7 +45,7 @@ app.set('trust proxy', 1);
 
 const userRateLimiter = rateLimit({
     windowMs: 60 * 1000, // 1 minute window
-    max: 10, // Limit each user/IP to 60 requests per minute
+    max: 25, // Limit each user/IP to 60 requests per minute
     standardHeaders: true, // satndard header sent so user can track how many are remaining
     legacyHeaders: false,
 
