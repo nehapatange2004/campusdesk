@@ -7,6 +7,8 @@ import staffRouter from "./routes/staff.js"
 import fieldTypeRouter from "./routes/fieldtype.js"
 import documentRoutes from "./routes/document.js"
 import applicationRouter from "./routes/application.js"
+import approvalTaskRoutes from "./routes/approval.js"
+import issuanceRouter from "./routes/issuance.js"
 
 import mongoose from "mongoose";
 import cors from "cors";
@@ -94,10 +96,13 @@ app.use("/api/auth", authRouter);
 app.use("/api/student", studentRouter);
 app.use("/api/staff", staffRouter);
 app.use("/api/field-types", fieldTypeRouter);
-// app.use("/api/document", documentRoutes);
-// app.use("/api/application", applicationRouter);
+app.use("/api/document", documentRoutes);
+app.use("/api/application", applicationRouter);
+app.use("/api/approval-tasks", approvalTaskRoutes);
+app.use("/api/issuance", issuanceRouter);
+
 
 app.listen(PORT, () => {
-    console.log(`Server running on ${process.env.DOMAIN}:${PORT}`);
+    console.log(`Server running on ${PORT}  \nFrontend DOMAIN: ${process.env.DOMAIN}`);
 });
 export default app;

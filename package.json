@@ -14,6 +14,7 @@
   "type": "module",
   "dependencies": {
     "bcrypt": "^6.0.0",
+    "cloudinary": "^2.12.1",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.5",
@@ -21,7 +22,10 @@
     "express-rate-limit": "^8.7.6",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.11.0",
-    "nodemailer": "^10.6.10"
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.10",
+    "puppeteer": "^26.3.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "nodemon": "^3.1.11"

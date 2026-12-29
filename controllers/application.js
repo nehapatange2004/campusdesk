@@ -6,6 +6,7 @@ import StaffProfile from "../models/StaffProfile.js";
 import ApprovalTask from "../models/ApprovalTask.js";
 import ApprovalLog from "../models/ApprovalLog.js";
 import { send_data, send_error } from "../utils/send_response.js";
+import { uploadBufferToCloudinary } from "../config/cloudinary.js";
 
 // Helper: Resolve studentProfile field value securely on the server
 const resolveStudentProfileValue = (sourceKey, studentProfile, user) => {
@@ -134,7 +135,17 @@ const checkApplicationAccess = async (user, application) => {
 // 1. POST /api/applications - Submit a new certificate application (Student)
 export const submitApplication = async (req, res) => {
     try {
-        const { documentId, formData = {}, deliveryMode } = req.body;
+        const { documentId, deliveryMode } = req.body;
+
+        // Parse formData if sent as a JSON string inside multipart/form-data
+        let rawFormData = req.body.formData ?? {};
+        if (typeof rawFormData === "string") {
+            try {
+                rawFormData = JSON.parse(rawFormData);
+            } catch {
+                return send_error(res, 400, null, "formData must be valid JSON");
+            }
+        }
 
         if (!documentId || !mongoose.Types.ObjectId.isValid(documentId)) {
             return send_error(res, 400, null, "Valid documentId is required");
@@ -144,8 +155,16 @@ export const submitApplication = async (req, res) => {
             return send_error(res, 400, null, "deliveryMode must be either SOFT_COPY or HARD_COPY");
         }
 
-        if (typeof formData !== "object" || formData === null || Array.isArray(formData)) {
+        if (typeof rawFormData !== "object" || rawFormData === null || Array.isArray(rawFormData)) {
             return send_error(res, 400, null, "formData must be a valid key-value object");
+        }
+
+        // Map uploaded files by their form fieldname (which matches field.fieldKey)
+        const uploadedFilesMap = new Map();
+        if (Array.isArray(req.files)) {
+            for (const file of req.files) {
+                uploadedFilesMap.set(file.fieldname, file);
+            }
         }
 
         // Fetch logged-in student's profile
@@ -173,10 +192,14 @@ export const submitApplication = async (req, res) => {
             );
         }
 
-        // 2 & 3. Validate submitted fields and populate studentProfile-sourced fields securely
+        // 2 & 3. Validate all fields FIRST before uploading files to Cloudinary
         const finalFormData = new Map();
+        const filesToUpload = [];
 
         for (const field of document.formFields) {
+            const inputType = field.fieldType?.inputType;
+
+            // Case A: Auto-populated from StudentProfile
             if (field.source === "studentProfile") {
                 const profileVal = resolveStudentProfileValue(
                     field.sourceKey,
@@ -192,19 +215,50 @@ export const submitApplication = async (req, res) => {
                     );
                 }
                 finalFormData.set(field.fieldKey, profileVal);
-            } else {
-                const submittedValue = formData[field.fieldKey];
-                const validationError = validateManualFieldValue(field, submittedValue);
-                if (validationError) {
-                    return send_error(res, 400, null, validationError);
-                }
-                if (submittedValue !== undefined) {
-                    finalFormData.set(
-                        field.fieldKey,
-                        typeof submittedValue === "string" ? submittedValue.trim() : submittedValue
-                    );
-                }
+                continue;
             }
+
+            // Case B: File upload field
+            if (inputType === "file") {
+                const fileObj = uploadedFilesMap.get(field.fieldKey);
+                if (field.required && !fileObj) {
+                    return send_error(res, 400, null, `${field.label} file is required`);
+                }
+                if (fileObj) {
+                    filesToUpload.push({ fieldKey: field.fieldKey, file: fileObj });
+                }
+                continue;
+            }
+
+            // Case C: Standard manual input field
+            const submittedValue = rawFormData[field.fieldKey];
+            const validationError = validateManualFieldValue(field, submittedValue);
+            if (validationError) {
+                return send_error(res, 400, null, validationError);
+            }
+            if (submittedValue !== undefined) {
+                finalFormData.set(
+                    field.fieldKey,
+                    typeof submittedValue === "string" ? submittedValue.trim() : submittedValue
+                );
+            }
+        }
+
+        // Upload validated files to Cloudinary
+        for (const { fieldKey, file } of filesToUpload) {
+            console.log(`Detected files; ${fieldKey}`)
+            const cloudResult = await uploadBufferToCloudinary(file.buffer, {
+                folder: `campusdesk/certflow/applications/${studentProfile.prn}`,
+                public_id: `${document.code}_${fieldKey}_${Date.now()}`
+            });
+            console.log(`File uploaded in aplication controller in submitApplication: ${cloudResult.secure_url}`)
+            finalFormData.set(fieldKey, {
+                url: cloudResult.secure_url,
+                publicId: cloudResult.public_id,
+                originalName: file.originalname,
+                mimeType: file.mimetype,
+                size: file.size
+            });
         }
 
         // 4. Snapshot configured workflow sorted by stageNumber
@@ -222,7 +276,7 @@ export const submitApplication = async (req, res) => {
 
         const hasWorkflow = workflowSnapshot.length > 0;
 
-        // 5 & 7. Create application (move directly to APPROVED if workflow is empty)
+        // 5 & 7. Create application
         const application = await Application.create({
             student: studentProfile._id,
             document: document._id,
@@ -256,13 +310,15 @@ export const submitApplication = async (req, res) => {
                     status: index === 0 ? "PENDING" : "WAITING"
                 };
             });
+
             tasks = await ApprovalTask.insertMany(taskDocs);
         }
-        // Lock document configuration once an application is submitted
+
         if (!document.isLocked) {
             document.isLocked = true;
             await document.save();
         }
+
         return send_data(
             res,
             201,
@@ -273,6 +329,7 @@ export const submitApplication = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
+
 // 2. GET /api/applications/my - Get own applications (Student)
 export const getMyApplications = async (req, res) => {
     try {
@@ -280,21 +337,34 @@ export const getMyApplications = async (req, res) => {
         if (!studentProfile) {
             return send_error(res, 404, null, "Student profile not found");
         }
+
         const page = Math.max(1, parseInt(req.query.page, 10) || 1);
         const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
         const skip = (page - 1) * limit;
+
         const filter = { student: studentProfile._id };
         if (typeof req.query.status === "string" && req.query.status.trim()) {
             filter.status = req.query.status.trim().toUpperCase();
         }
+
         const [applications, totalApplications] = await Promise.all([
             Application.find(filter)
                 .populate("document", "name code description deliveryMode")
+                .populate({
+                    path: "tasks",
+                    select: "stageNumber stageName approverRole designation status actedBy actedAt remarks",
+                    populate: {
+                        path: "actedBy",
+                        select: "email role staffProfile",
+                        populate: { path: "staffProfile", select: "name designation" }
+                    }
+                })
                 .sort({ submittedAt: -1 })
                 .skip(skip)
                 .limit(limit),
             Application.countDocuments(filter)
         ]);
+
         return send_data(
             res,
             200,
@@ -313,24 +383,37 @@ export const getMyApplications = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
+
 // 3. GET /api/applications - List applications accessible to Admin or Staff
+/**
+ * Controller: GET /api/applications
+ * Access: Admin / Staff
+ * Purpose: Lists applications accessible to the logged-in Admin or Staff member
+ *          with pagination, optional filters, and populated workflow `tasks`.
+ */
 export const getAccessibleApplications = async (req, res) => {
     try {
         const page = Math.max(1, parseInt(req.query.page, 10) || 1);
         const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
         const skip = (page - 1) * limit;
+
         const { status, documentId, taskStatus } = req.query;
         const appFilter = {};
+
+        // Optional filter by overall application status
         if (typeof status === "string" && status.trim()) {
             appFilter.status = status.trim().toUpperCase();
         }
+
+        // Optional filter by document type
         if (documentId) {
             if (!mongoose.Types.ObjectId.isValid(documentId)) {
                 return send_error(res, 400, null, "Invalid documentId format");
             }
             appFilter.document = documentId;
         }
-        // Staff only see applications where an ApprovalTask matches their designation & department scope
+
+        // Staff users only see applications where an ApprovalTask matches their role & department
         if (req.user.role === "staff") {
             const staffProfile = await StaffProfile.findOne({ userId: req.user._id }).select(
                 "departmentId designation"
@@ -338,6 +421,7 @@ export const getAccessibleApplications = async (req, res) => {
             if (!staffProfile) {
                 return send_error(res, 404, null, "Staff profile not found");
             }
+
             const taskQuery = {
                 approverRole: "staff",
                 designation: staffProfile.designation,
@@ -346,12 +430,16 @@ export const getAccessibleApplications = async (req, res) => {
                     { department: staffProfile.departmentId }
                 ]
             };
+
             if (typeof taskStatus === "string" && taskStatus.trim()) {
                 taskQuery.status = taskStatus.trim().toUpperCase();
             }
+
             const accessibleAppIds = await ApprovalTask.distinct("application", taskQuery);
             appFilter._id = { $in: accessibleAppIds };
         }
+
+        // Fetch applications with student, document, and workflow tasks populated
         const [applications, totalApplications] = await Promise.all([
             Application.find(appFilter)
                 .populate({
@@ -360,11 +448,21 @@ export const getAccessibleApplications = async (req, res) => {
                     populate: { path: "departmentId", select: "name code" }
                 })
                 .populate("document", "name code deliveryMode")
+                .populate({
+                    path: "tasks",
+                    select: "stageNumber stageName approverRole designation status actedBy actedAt remarks",
+                    populate: {
+                        path: "actedBy",
+                        select: "email role staffProfile",
+                        populate: { path: "staffProfile", select: "name designation" }
+                    }
+                })
                 .sort({ submittedAt: -1 })
                 .skip(skip)
                 .limit(limit),
             Application.countDocuments(appFilter)
         ]);
+
         return send_data(
             res,
             200,
@@ -383,6 +481,7 @@ export const getAccessibleApplications = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
+
 // 4. GET /api/applications/:applicationId - Get single application details (Authorized user)
 export const getApplicationById = async (req, res) => {
     try {

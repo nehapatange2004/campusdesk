@@ -68,7 +68,8 @@ const applicationSchema = new mongoose.Schema({
             "REJECTED",
             "ISSUED",
             "AWAITING_COLLECTION",
-            "COLLECTED"
+            "COLLECTED",
+            "CANCELLED"
         ],
         default: "PENDING"
     },
@@ -94,6 +95,18 @@ const applicationSchema = new mongoose.Schema({
 }, {
     timestamps: true
 });
+
+// Virtual populate linking Application._id -> ApprovalTask.application
+applicationSchema.virtual("tasks", {
+    ref: "ApprovalTask",
+    localField: "_id",
+    foreignField: "application",
+    options: { sort: { stageNumber: 1 } }
+});
+
+applicationSchema.set("toJSON", { virtuals: true });
+applicationSchema.set("toObject", { virtuals: true });
+
 
 export default mongoose.model(
     "Application",

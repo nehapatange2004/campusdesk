@@ -173,6 +173,7 @@ const validateApprovalWorkflow = async (approvalWorkflow) => {
 };
 
 // 1. POST /api/documents - Create new document configuration (Admin)
+//  POST /api/documents - Create new document configuration (Admin)
 export const createDocument = async (req, res) => {
     try {
         const {
@@ -182,7 +183,6 @@ export const createDocument = async (req, res) => {
             formFields = [],
             approvalWorkflow,
             deliveryMode,
-            htmlTemplate,
             isActive
         } = req.body;
 
@@ -226,7 +226,6 @@ export const createDocument = async (req, res) => {
             formFields: sanitizedFields,
             approvalWorkflow: sanitizedWorkflow,
             ...(deliveryMode && { deliveryMode }),
-            ...(typeof htmlTemplate === "string" && { htmlTemplate }),
             ...(typeof isActive === "boolean" && { isActive })
         });
 
@@ -236,7 +235,134 @@ export const createDocument = async (req, res) => {
     }
 };
 
-// 2. GET /api/documents - List available document types (Authenticated)
+//  PUT /api/documents/:documentId - Update document configuration (Admin)
+export const updateDocument = async (req, res) => {
+    try {
+        const { documentId } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(documentId)) {
+            return send_error(res, 400, null, "Invalid document ID format");
+        }
+
+        const existingDoc = await Document.findById(documentId);
+        if (!existingDoc) {
+            return send_error(res, 404, null, "Document not found");
+        }
+
+        // Check if locked explicitly or if applications already reference this document
+        const hasApplications = existingDoc.isLocked
+            ? true
+            : Boolean(await Application.exists({ document: documentId }));
+
+        const {
+            name,
+            code,
+            description,
+            formFields,
+            approvalWorkflow,
+            deliveryMode,
+            isActive
+        } = req.body;
+
+        // Block breaking structural changes if applications exist
+        if (hasApplications) {
+            const attemptingStructuralChange =
+                code !== undefined ||
+                formFields !== undefined ||
+                approvalWorkflow !== undefined ||
+                deliveryMode !== undefined;
+
+            if (attemptingStructuralChange) {
+                if (!existingDoc.isLocked) {
+                    existingDoc.isLocked = true;
+                    await existingDoc.save();
+                }
+                return send_error(
+                    res,
+                    403,
+                    null,
+                    "Document configuration is locked because applications have already been submitted. Only name, description, or status can be updated."
+                );
+            }
+        }
+
+        const updates = {};
+
+        if (typeof name === "string" && name.trim()) {
+            const cleanName = name.trim().replace(/\s+/g, " ");
+            const escapedName = cleanName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const duplicateName = await Document.findOne({
+                _id: { $ne: documentId },
+                name: { $regex: new RegExp(`^${escapedName}$`, "i") }
+            });
+            if (duplicateName) {
+                return send_error(res, 409, null, "Another document already uses this name");
+            }
+            updates.name = cleanName;
+        }
+
+        if (typeof code === "string" && code.trim()) {
+            const cleanCode = code.trim().toUpperCase();
+            const duplicateCode = await Document.findOne({
+                _id: { $ne: documentId },
+                code: cleanCode
+            });
+            if (duplicateCode) {
+                return send_error(res, 409, null, "Another document already uses this code");
+            }
+            updates.code = cleanCode;
+        }
+
+        if (typeof description === "string") {
+            updates.description = description.trim();
+        }
+
+        if (deliveryMode !== undefined) {
+            if (!["SOFT_COPY", "HARD_COPY"].includes(deliveryMode)) {
+                return send_error(res, 400, null, "deliveryMode must be either SOFT_COPY or HARD_COPY");
+            }
+            updates.deliveryMode = deliveryMode;
+        }
+
+        if (typeof isActive === "boolean") {
+            updates.isActive = isActive;
+        }
+
+        if (formFields !== undefined) {
+            const { sanitizedFields, error: fieldsError } = await validateFormFields(formFields);
+            if (fieldsError) {
+                return send_error(res, 400, null, fieldsError);
+            }
+            updates.formFields = sanitizedFields;
+        }
+
+        if (approvalWorkflow !== undefined) {
+            const { sanitizedWorkflow, error: workflowError } = await validateApprovalWorkflow(approvalWorkflow);
+            if (workflowError) {
+                return send_error(res, 400, null, workflowError);
+            }
+            updates.approvalWorkflow = sanitizedWorkflow;
+        }
+
+        if (Object.keys(updates).length === 0) {
+            return send_error(res, 400, null, "No valid fields provided for update");
+        }
+
+        const updatedDocument = await Document.findByIdAndUpdate(
+            documentId,
+            { $set: updates },
+            { returnDocument: "after", runValidators: true }
+        )
+            .populate("formFields.fieldType", "name inputType validation isActive")
+            .populate("approvalWorkflow.department", "name code isActive");
+
+        return send_data(res, 200, { document: updatedDocument }, "Document configuration updated successfully");
+    } catch (err) {
+        return send_error(res, 500, err, "Internal Server Error");
+    }
+};
+
+// GET /api/documents - List available document types (Authenticated)
 // Students/Staff see only active documents without internal htmlTemplate or approvalWorkflow
 export const getAllDocuments = async (req, res) => {
     try {
@@ -276,7 +402,7 @@ export const getAllDocuments = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
-// 3. GET /api/documents/:documentId - Get complete document configuration (Admin)
+// GET /api/documents/:documentId - Get complete document configuration (Admin)
 export const getDocumentById = async (req, res) => {
     try {
         const { documentId } = req.params;
@@ -294,120 +420,8 @@ export const getDocumentById = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
-// 4. PUT /api/documents/:documentId - Update document configuration (Admin)
-export const updateDocument = async (req, res) => {
-    try {
-        const { documentId } = req.params;
-        if (!mongoose.Types.ObjectId.isValid(documentId)) {
-            return send_error(res, 400, null, "Invalid document ID format");
-        }
-        const existingDoc = await Document.findById(documentId);
-        if (!existingDoc) {
-            return send_error(res, 404, null, "Document not found");
-        }
-        // Check if locked explicitly or if applications already reference this document
-        const hasApplications = existingDoc.isLocked
-            ? true
-            : Boolean(await Application.exists({ document: documentId }));
-        const {
-            name,
-            code,
-            description,
-            formFields,
-            approvalWorkflow,
-            deliveryMode,
-            htmlTemplate,
-            isActive
-        } = req.body;
-        // Block breaking structural changes if applications exist
-        if (hasApplications) {
-            const attemptingStructuralChange =
-                code !== undefined ||
-                formFields !== undefined ||
-                approvalWorkflow !== undefined ||
-                deliveryMode !== undefined;
-            if (attemptingStructuralChange) {
-                if (!existingDoc.isLocked) {
-                    existingDoc.isLocked = true;
-                    await existingDoc.save();
-                }
-                return send_error(
-                    res,
-                    403,
-                    null,
-                    "Document configuration is locked because applications have already been submitted. Only name, description, htmlTemplate, or status can be updated."
-                );
-            }
-        }
-        const updates = {};
-        if (typeof name === "string" && name.trim()) {
-            const cleanName = name.trim().replace(/\s+/g, " ");
-            const escapedName = cleanName.replace(/[.*+?^${}()|[]\]/g, "$&");
-            const duplicateName = await Document.findOne({
-                _id: { $ne: documentId },
-                name: { $regex: new RegExp(`^${escapedName}$`, "i") }
-            });
-            if (duplicateName) {
-                return send_error(res, 409, null, "Another document already uses this name");
-            }
-            updates.name = cleanName;
-        }
-        if (typeof code === "string" && code.trim()) {
-            const cleanCode = code.trim().toUpperCase();
-            const duplicateCode = await Document.findOne({
-                _id: { $ne: documentId },
-                code: cleanCode
-            });
-            if (duplicateCode) {
-                return send_error(res, 409, null, "Another document already uses this code");
-            }
-            updates.code = cleanCode;
-        }
-        if (typeof description === "string") {
-            updates.description = description.trim();
-        }
-        if (deliveryMode !== undefined) {
-            if (!["SOFT_COPY", "HARD_COPY"].includes(deliveryMode)) {
-                return send_error(res, 400, null, "deliveryMode must be either SOFT_COPY or HARD_COPY");
-            }
-            updates.deliveryMode = deliveryMode;
-        }
-        if (typeof htmlTemplate === "string") {
-            updates.htmlTemplate = htmlTemplate;
-        }
-        if (typeof isActive === "boolean") {
-            updates.isActive = isActive;
-        }
-        if (formFields !== undefined) {
-            const { sanitizedFields, error: fieldsError } = await validateFormFields(formFields);
-            if (fieldsError) {
-                return send_error(res, 400, null, fieldsError);
-            }
-            updates.formFields = sanitizedFields;
-        }
-        if (approvalWorkflow !== undefined) {
-            const { sanitizedWorkflow, error: workflowError } = await validateApprovalWorkflow(approvalWorkflow);
-            if (workflowError) {
-                return send_error(res, 400, null, workflowError);
-            }
-            updates.approvalWorkflow = sanitizedWorkflow;
-        }
-        if (Object.keys(updates).length === 0) {
-            return send_error(res, 400, null, "No valid fields provided for update");
-        }
-        const updatedDocument = await Document.findByIdAndUpdate(
-            documentId,
-            { $set: updates },
-            { returnDocument: "after", runValidators: true }
-        )
-            .populate("formFields.fieldType", "name inputType validation isActive")
-            .populate("approvalWorkflow.department", "name code isActive");
-        return send_data(res, 200, { document: updatedDocument }, "Document configuration updated successfully");
-    } catch (err) {
-        return send_error(res, 500, err, "Internal Server Error");
-    }
-};
-// 5. PATCH /api/documents/:documentId/status - Activate/deactivate document type (Admin)
+
+// PATCH /api/documents/:documentId/status - Activate/deactivate document type (Admin)
 export const updateDocumentStatus = async (req, res) => {
     try {
         const { documentId } = req.params;
@@ -435,7 +449,7 @@ export const updateDocumentStatus = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
-// 6. GET /api/documents/:documentId/form - Get student-facing dynamic form (Student)
+// GET /api/documents/:documentId/form - Get student-facing dynamic form (Student)
 export const getDocumentFormForStudent = async (req, res) => {
     try {
         const { documentId } = req.params;

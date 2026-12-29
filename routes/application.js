@@ -11,6 +11,7 @@ import {
     getApplicationTasks,
     cancelApplication
 } from "../controllers/application.js";
+import { handleApplicationUploads } from "../middlewares/upload.js";
 
 const router = express.Router();
 
@@ -22,7 +23,7 @@ const isAdminOrStaff = (req, res, next) => {
 };
 
 // Student routes (keep /my before /:applicationId)
-router.post("/", protectedRoute, isStudent, submitApplication);
+router.post("/", protectedRoute, isStudent, handleApplicationUploads, submitApplication);
 router.get("/my", protectedRoute, isStudent, getMyApplications);
 router.post("/:applicationId/cancel", protectedRoute, isStudent, cancelApplication);
 
