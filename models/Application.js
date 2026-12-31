@@ -90,6 +90,11 @@ const applicationSchema = new mongoose.Schema({
     // reaches a terminal state
     completedAt: {
         type: Date
+    },
+    issuedDocument: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "IssuedDocument",
+        default: null
     }
 
 }, {

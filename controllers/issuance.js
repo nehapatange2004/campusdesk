@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import mongoose from "mongoose";
 import QRCode from "qrcode";
-import puppeteer from "puppeteer";
+import PDFDocument from "pdfkit";
 import Application from "../models/Application.js";
 import IssuedDocument from "../models/IssuedDocument.js";
 import StudentProfile from "../models/StudentProfile.js";
@@ -28,8 +28,9 @@ const escapeHtml = (val) => {
         .replace(/'/g, "&#39;");
 };
 
-// Helper: Render standardized college certificate HTML using dynamic formFields & submitted formData
-const renderCertificateHtml = async ({
+// Helper: Generate A4 Certificate PDF Buffer directly using PDFKit (Vercel-safe & fast)
+// Helper: Generate Formal A4 Institutional Certificate PDF Buffer using PDFKit
+const buildCertificatePdfBuffer = async ({
     application,
     student,
     document,
@@ -37,10 +38,14 @@ const renderCertificateHtml = async ({
     verificationId,
     issuedAt
 }) => {
-    const verifyUrl = `${process.env.CLIENT_URL || "http://localhost:5173"}/issued-document/verify/${verificationId}`;
-    const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+    const verifyUrl = `${process.env.CLIENT_URL || "http://localhost:5173"}/issued-document/verify/${documentNumber}`;
+    const qrBuffer = await QRCode.toBuffer(verifyUrl, {
         width: 140,
-        margin: 1
+        margin: 1,
+        color: {
+            dark: "#1e3a5f",
+            light: "#ffffff"
+        }
     });
 
     const formattedDate = new Date(issuedAt).toLocaleDateString("en-IN", {
@@ -49,162 +54,314 @@ const renderCertificateHtml = async ({
         year: "numeric"
     });
 
-    // Convert application.formData (Map or plain object) into a readable lookup
+    const collegeName = (
+        process.env.COLLEGE_NAME || "SINHGAD ACADEMY OF ENGINEERING"
+    ).toUpperCase();
+    const collegeSubtitle =
+        process.env.COLLEGE_SUBTITLE ||
+        "Approved by AICTE • Affiliated to Savitribai Phule Pune University";
+    const collegeAddress =
+        process.env.COLLEGE_ADDRESS || "Office of Academic Administration & Student Records";
+
     const formDataObj =
         application.formData instanceof Map
             ? Object.fromEntries(application.formData.entries())
             : application.formData || {};
 
-    // Build table rows from document.formFields using the human-readable labels
-    const configuredFields = Array.isArray(document.formFields) ? document.formFields : [];
-    const renderedKeys = new Set();
-    const detailRows = [];
+    return new Promise((resolve, reject) => {
+        const doc = new PDFDocument({ size: "A4", margin: 45 });
+        const chunks = [];
 
-    for (const field of configuredFields) {
-        const key = field.fieldKey;
-        renderedKeys.add(key);
+        doc.on("data", (chunk) => chunks.push(chunk));
+        doc.on("end", () => resolve(Buffer.concat(chunks)));
+        doc.on("error", reject);
 
-        let rawVal = formDataObj[key];
+        const pageWidth = doc.page.width;
+        const pageHeight = doc.page.height;
+        const navy = "#1e3a5f";
+        const gold = "#b45309";
+        const darkText = "#111827";
+        const mutedText = "#4b5563";
 
-        // Resolve departmentId ObjectId to readable department name if needed
-        if (field.source === "studentProfile" && field.sourceKey === "departmentId") {
-            rawVal = student.departmentId?.name || rawVal;
-        }
+        // 1. Classic Double-Line Institutional Frame
+        doc.rect(24, 24, pageWidth - 48, pageHeight - 48)
+            .lineWidth(2.2)
+            .stroke(navy);
 
-        // Format file upload objects cleanly instead of printing [object Object]
-        let displayVal = "";
-        if (rawVal && typeof rawVal === "object" && rawVal.url) {
-            displayVal = escapeHtml(rawVal.originalName || "Attached Document");
-        } else if (typeof rawVal === "boolean") {
-            displayVal = rawVal ? "Yes" : "No";
-        } else if (rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== "") {
-            displayVal = escapeHtml(rawVal);
-        } else {
-            displayVal = "—";
-        }
+        doc.rect(30, 30, pageWidth - 60, pageHeight - 60)
+            .lineWidth(0.8)
+            .stroke(gold);
 
-        detailRows.push(`
-            <tr>
-                <td style="padding: 10px 14px; border: 1px solid #d1d5db; background-color: #f9fafb; font-weight: 600; color: #374151; width: 38%;">
-                    ${escapeHtml(field.label)}
-                </td>
-                <td style="padding: 10px 14px; border: 1px solid #d1d5db; color: #111827;">
-                    ${displayVal}
-                </td>
-            </tr>
-        `);
-    }
+        // 2. Top Centered College Header
+        doc.font("Times-Bold")
+            .fontSize(17)
+            .fillColor(navy)
+            .text(collegeName, 45, 48, {
+                width: pageWidth - 90,
+                align: "center",
+                characterSpacing: 0.6
+            });
 
-    // Fallback: If formFields wasn't populated, render any remaining keys in formData
-    if (detailRows.length === 0) {
-        for (const [key, rawVal] of Object.entries(formDataObj)) {
-            if (renderedKeys.has(key)) continue;
-            const displayVal =
-                rawVal && typeof rawVal === "object" && rawVal.url
-                    ? escapeHtml(rawVal.originalName || "Attached Document")
-                    : escapeHtml(rawVal ?? "—");
+        doc.font("Times-Italic")
+            .fontSize(9.5)
+            .fillColor(mutedText)
+            .text(collegeSubtitle, 45, doc.y + 3, {
+                width: pageWidth - 90,
+                align: "center"
+            });
 
-            detailRows.push(`
-                <tr>
-                    <td style="padding: 10px 14px; border: 1px solid #d1d5db; background-color: #f9fafb; font-weight: 600; color: #374151; width: 38%;">
-                        ${escapeHtml(key)}
-                    </td>
-                    <td style="padding: 10px 14px; border: 1px solid #d1d5db; color: #111827;">
-                        ${displayVal}
-                    </td>
-                </tr>
-            `);
-        }
-    }
+        doc.font("Times-Roman")
+            .fontSize(9)
+            .fillColor(mutedText)
+            .text(collegeAddress, 45, doc.y + 2, {
+                width: pageWidth - 90,
+                align: "center"
+            });
 
-    const detailsTableHtml = detailRows.length > 0
-        ? `
-            <table style="width: 100%; border-collapse: collapse; margin: 24px 0; font-size: 14px;">
-                <tbody>
-                    ${detailRows.join("")}
-                </tbody>
-            </table>
-        `
-        : "";
+        // Decorative header rule (navy + thin gold line)
+        const headerBottomY = doc.y + 10;
+        doc.moveTo(45, headerBottomY)
+            .lineTo(pageWidth - 45, headerBottomY)
+            .lineWidth(1.5)
+            .stroke(navy);
+        doc.moveTo(45, headerBottomY + 3)
+            .lineTo(pageWidth - 45, headerBottomY + 3)
+            .lineWidth(0.6)
+            .stroke(gold);
 
-    return `
-        <!DOCTYPE html>
-        <html>
-            <head>
-                <meta charset="UTF-8" />
-                <title>${escapeHtml(document.name)} - ${escapeHtml(documentNumber)}</title>
-            </head>
-            <body style="font-family: Arial, sans-serif; padding: 40px; color: #111827; line-height: 1.6;">
-                <div style="border: 2px solid #1f2937; padding: 32px; border-radius: 6px;">
-                    <div style="border-bottom: 2px solid #e5e7eb; padding-bottom: 16px; margin-bottom: 24px;">
-                        <h1 style="margin: 0 0 8px 0; font-size: 24px; color: #111827;">
-                            ${escapeHtml(document.name)}
-                        </h1>
-                        <p style="margin: 0; font-size: 14px; color: #4b5563;">
-                            Certificate No: <strong>${escapeHtml(documentNumber)}</strong>
-                        </p>
-                    </div>
+        // 3. Certificate Reference No (Left) & Date of Issue (Right)
+        const metaY = headerBottomY + 14;
+        doc.font("Times-Roman")
+            .fontSize(10.5)
+            .fillColor(mutedText)
+            .text("Ref / Certificate No: ", 50, metaY, { continued: true })
+            .font("Times-Bold")
+            .fillColor(darkText)
+            .text(documentNumber);
 
-                    <p style="font-size: 15px; margin: 0 0 16px 0;">
-                        This certifies that <strong>${escapeHtml(student.name)}</strong>
-                        (PRN: <strong>${escapeHtml(student.prn)}</strong>${student.departmentId?.name ? `, Department of ${escapeHtml(student.departmentId.name)}` : ""})
-                        has been issued this document on <strong>${escapeHtml(formattedDate)}</strong>.
-                    </p>
+        doc.font("Times-Roman")
+            .fontSize(10.5)
+            .fillColor(mutedText)
+            .font("Times-Bold")
+            .fillColor(darkText)
+            .text(formattedDate);
 
-                    ${detailsTableHtml}
+        // 4. Centered Formal Certificate Title
+        const titleY = metaY + 32;
+        const docTitle = document.name.toUpperCase();
+        doc.font("Times-Bold")
+            .fontSize(16)
+            .fillColor(navy)
+            .text(docTitle, 50, titleY, {
+                width: pageWidth - 100,
+                align: "center",
+                characterSpacing: 0.8
+            });
 
-                    <p style="font-size: 14px; color: #1f2937; background-color: #f3f4f6; padding: 12px 16px; border-left: 4px solid #111827; margin: 20px 0 32px 0;">
-                        The details stated above have been duly verified against official institutional records, are confirmed to be true and correct, and this document is officially issued by the college.
-                    </p>
+        // Centered short gold underline beneath certificate title
+        const titleWidth = Math.min(doc.widthOfString(docTitle) + 30, 340);
+        const titleLineX = (pageWidth - titleWidth) / 2;
+        const titleLineY = doc.y + 4;
+        doc.moveTo(titleLineX, titleLineY)
+            .lineTo(titleLineX + titleWidth, titleLineY)
+            .lineWidth(1.2)
+            .stroke(gold);
 
-                    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 36px; padding-top: 20px; border-top: 1px solid #d1d5db;">
-                        <div style="text-align: center;">
-                            <img src="${qrDataUrl}" alt="Verification QR Code" style="width: 120px; height: 120px; display: block; margin: 0 auto;" />
-                            <div style="font-family: monospace; font-size: 11px; font-weight: 600; color: #111827; margin-top: 6px;">
-                                ${escapeHtml(verificationId)}
-                            </div>
-                            <div style="font-size: 10px; color: #6b7280; margin-top: 2px;">
-                                Scan QR or enter ID to verify
-                            </div>
-                        </div>
+        // 5. Formal Declaration Paragraph
+        const deptText = student.departmentId?.name
+            ? `, Department of ${student.departmentId.name}`
+            : "";
 
-                        <div style="text-align: right; font-size: 13px; color: #374151;">
-                            <div style="height: 50px;"></div>
-                            <div style="border-top: 1px solid #374151; padding-top: 6px; min-width: 180px;">
-                                <strong>Authorized Signatory</strong><br />
-                                <span style="font-size: 12px; color: #6b7280;">College Administration</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </body>
-        </html>
-    `;
-};
+        doc.font("Times-Roman")
+            .fontSize(12)
+            .fillColor(darkText)
+            .text(
+                `This is to certify that ${student.name} (PRN: ${student.prn}${deptText}) is a bonafide student of this institution. The particulars recorded below were submitted by the applicant, scrutinized against official institutional records, and duly verified and approved by the competent college authorities.`,
+                52,
+                titleLineY + 18,
+                {
+                    width: pageWidth - 104,
+                    align: "justify",
+                    lineGap: 4
+                }
+            );
 
-// Helper: Generate PDF Buffer from HTML string using Puppeteer
-const generatePdfBuffer = async (htmlContent) => {
-    const browser = await puppeteer.launch({
-        headless: "new",
-        args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
-    try {
-        const page = await browser.newPage();
-        await page.setContent(htmlContent, { waitUntil: "networkidle0" });
-        const pdfUint8Array = await page.pdf({
-            format: "A4",
-            printBackground: true,
-            margin: {
-                top: "15mm",
-                right: "15mm",
-                bottom: "15mm",
-                left: "15mm"
+        // 6. Particulars Table (Standard Fields + Consolidated Verified Documents)
+        let currentY = doc.y + 18;
+        const configuredFields = Array.isArray(document.formFields) ? document.formFields : [];
+        const labelColWidth = 190;
+        const valueColWidth = pageWidth - 104 - labelColWidth;
+
+        const standardRows = [];
+        const verifiedDocLabels = [];
+
+        for (const field of configuredFields) {
+            let rawVal = formDataObj[field.fieldKey];
+
+            const isFileField =
+                field.fieldType?.inputType === "file" ||
+                (rawVal && typeof rawVal === "object" && Boolean(rawVal.url));
+
+            if (isFileField) {
+                if (rawVal && typeof rawVal === "object" && rawVal.url) {
+                    verifiedDocLabels.push(field.label);
+                }
+                continue;
             }
-        });
-        return Buffer.from(pdfUint8Array);
-    } finally {
-        await browser.close();
-    }
+
+            if (field.source === "studentProfile" && field.sourceKey === "departmentId") {
+                rawVal = student.departmentId?.name || rawVal;
+            }
+
+            let displayVal = "—";
+            if (typeof rawVal === "boolean") {
+                displayVal = rawVal ? "Yes" : "No";
+            } else if (rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== "") {
+                displayVal = String(rawVal);
+            }
+
+            // Title-case field label cleanly if typed in lowercase (e.g. "name" -> "Name")
+            const formattedLabel =
+                field.label.charAt(0).toUpperCase() + field.label.slice(1);
+
+            standardRows.push({
+                label: formattedLabel,
+                value: displayVal
+            });
+        }
+
+        if (verifiedDocLabels.length > 0) {
+            standardRows.push({
+                label: "Verified Supporting Documents",
+                value: verifiedDocLabels.join(", ")
+            });
+        }
+
+        // Table Header Bar
+        doc.rect(52, currentY, pageWidth - 104, 24).fill(navy);
+        doc.font("Times-Bold")
+            .fontSize(10)
+            .fillColor("#ffffff")
+            .text("VERIFIED PARTICULARS", 62, currentY + 7);
+        currentY += 24;
+
+        for (const row of standardRows) {
+            const rowHeight = Math.max(
+                26,
+                doc.heightOfString(row.value, { width: valueColWidth - 18 }) + 12
+            );
+
+            doc.rect(52, currentY, labelColWidth, rowHeight)
+                .fillAndStroke("#f8fafc", "#cbd5e1");
+            doc.rect(52 + labelColWidth, currentY, valueColWidth, rowHeight)
+                .stroke("#cbd5e1");
+
+            doc.font("Times-Bold")
+                .fontSize(11)
+                .fillColor(navy)
+                .text(row.label, 62, currentY + 7, { width: labelColWidth - 18 });
+
+            doc.font("Times-Roman")
+                .fontSize(11)
+                .fillColor(darkText)
+                .text(row.value, 52 + labelColWidth + 10, currentY + 7, {
+                    width: valueColWidth - 18
+                });
+
+            currentY += rowHeight;
+        }
+
+        // 7. Closing Attestation Statement
+        currentY += 16;
+        doc.font("Times-Italic")
+            .fontSize(10.5)
+            .fillColor(mutedText)
+            .text(
+                "This certificate is digitally generated and authenticated by the institution. Its authenticity may be independently verified online using the QR code or unique Verification ID below.",
+                52,
+                currentY,
+                { width: pageWidth - 104, align: "left", lineGap: 3 }
+            );
+
+        // 8. Footer: QR + Verification ID (Left) | Official Circular Stamp (Center) | Signatory (Right)
+        const footerY = Math.max(doc.y + 24, pageHeight - 185);
+        doc.moveTo(45, footerY)
+            .lineTo(pageWidth - 45, footerY)
+            .lineWidth(0.8)
+            .stroke("#cbd5e1");
+
+        // Left: QR Code & Clean Non-Overlapping Verification ID
+        doc.image(qrBuffer, 78, footerY + 12, { width: 82, height: 82 });
+
+        
+        // Center-Right: Official Circular Vector Seal / Stamp
+        const stampCenterX = pageWidth - 265;
+        const stampCenterY = footerY + 62;
+        doc.save();
+        doc.rotate(-12, { origin: [stampCenterX, stampCenterY] });
+        // Double concentric stamp rings
+        doc.circle(stampCenterX, stampCenterY, 42)
+            .lineWidth(1.8)
+            .strokeOpacity(0.75)
+            .stroke(navy);
+        doc.circle(stampCenterX, stampCenterY, 37)
+            .lineWidth(0.7)
+            .strokeOpacity(0.75)
+            .stroke(navy);
+        doc.font("Times-Bold")
+            .fontSize(6.5)
+            .fillColor(navy)
+            .fillOpacity(0.8)
+            .text("OFFICIAL INSTITUTIONAL SEAL", stampCenterX - 35, stampCenterY - 22, {
+                width: 70,
+                align: "center"
+            });
+        doc.font("Times-Bold")
+            .fontSize(8)
+            .fillColor(gold)
+            .fillOpacity(0.9)
+            .text("VERIFIED & ISSUED", stampCenterX - 36, stampCenterY - 5, {
+                width: 72,
+                align: "center"
+            });
+        doc.font("Times-Roman")
+            .fontSize(6)
+            .fillColor(navy)
+            .fillOpacity(0.8)
+            .text("ACADEMIC REGISTRY", stampCenterX - 35, stampCenterY + 11, {
+                width: 70,
+                align: "center"
+            });
+        doc.restore();
+        // Right: Authorized Signatory Block
+        const sigX = pageWidth - 205;
+        doc.font("Times-Italic")
+            .fontSize(11)
+            .fillColor(navy)
+            .text("Digitally Authenticated", sigX, footerY + 52, {
+                width: 155,
+                align: "center"
+            });
+        doc.moveTo(sigX + 10, footerY + 72)
+            .lineTo(pageWidth - 55, footerY + 72)
+            .lineWidth(1)
+            .stroke(darkText);
+        doc.font("Times-Bold")
+            .fontSize(10.5)
+            .fillColor(darkText)
+            .text("Authorized Signatory", sigX, footerY + 78, {
+                width: 155,
+                align: "center"
+            });
+        doc.font("Times-Roman")
+            .fontSize(8.5)
+            .fillColor(mutedText)
+            .text("Registrar / Controller of Examinations", sigX, footerY + 92, {
+                width: 155,
+                align: "center"
+            });
+        doc.end();
+    });
 };
 
 // Helper: Check if user is an authorized issuer (Admin or Staff assigned to the application's workflow)
@@ -275,7 +432,11 @@ export const issueSoftCopy = async (req, res) => {
                     { path: "userId", select: "email" }
                 ]
             })
-            .populate("document");
+            .populate({
+                path: "document",
+                populate: { path: "formFields.fieldType", select: "inputType" }
+            });
+
 
         if (!application) {
             return send_error(res, 404, null, "Application not found");
@@ -312,18 +473,18 @@ export const issueSoftCopy = async (req, res) => {
         const now = new Date();
         const documentNumber = generateDocumentNumber(application.document?.code || "CERT");
         const verificationId = crypto.randomUUID();
-        // 1 & 2. Render HTML template with student/application data + QR code + verificationId
-        const populatedHtml = await renderCertificateHtml({
+
+        // Generate A4 PDF buffer directly (fast & Vercel-compatible)
+        const pdfBuffer = await buildCertificatePdfBuffer({
             application,
             student: application.student,
             document: application.document,
             documentNumber,
             verificationId,
             issuedAt: now
-
         });
-        // 3. Generate PDF buffer
-        const pdfBuffer = await generatePdfBuffer(populatedHtml);
+
+
         // 4. Upload PDF to Cloudinary
         const cloudResult = await uploadBufferToCloudinary(pdfBuffer, {
             folder: `campusdesk/certflow/issued/${application.student.prn}`,
@@ -342,6 +503,7 @@ export const issueSoftCopy = async (req, res) => {
         });
         // 6. Update application status to ISSUED
         application.status = "ISSUED";
+        application.issuedDocument = issuedDocument._id;
         application.completedAt = now;
         await application.save();
         return send_data(
@@ -406,6 +568,7 @@ export const issueHardCopy = async (req, res) => {
         });
         // 3. Set application status to AWAITING_COLLECTION
         application.status = "AWAITING_COLLECTION";
+        application.issuedDocument = issuedDocument._id;
         await application.save();
         return send_data(
             res,
@@ -420,27 +583,46 @@ export const issueHardCopy = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
+
+
+// Helper: Find IssuedDocument by _id, documentNumber (e.g., BON-2026-A1B2C3), or Application _id
+const findIssuedDocumentByIdentifier = async (identifier) => {
+    const cleanId = typeof identifier === "string" ? identifier.trim() : "";
+    if (!cleanId) return null;
+
+    const orConditions = [{ documentNumber: cleanId.toUpperCase() }];
+
+    if (mongoose.Types.ObjectId.isValid(cleanId)) {
+        orConditions.push({ _id: cleanId });
+        orConditions.push({ application: cleanId });
+    }
+
+    return IssuedDocument.findOne({ $or: orConditions }).populate("application");
+};
+
 // 3. POST /api/issuance/:issuedDocumentId/generate-otp - Student generates 30-min collection OTP (Student)
 export const generateCollectionOtp = async (req, res) => {
     try {
         const { issuedDocumentId } = req.params;
-        if (!mongoose.Types.ObjectId.isValid(issuedDocumentId)) {
-            return send_error(res, 400, null, "Invalid issued document ID format");
-        }
+
         const studentProfile = await StudentProfile.findOne({ userId: req.user._id }).select("_id");
         if (!studentProfile) {
             return send_error(res, 404, null, "Student profile not found");
         }
-        const issuedDoc = await IssuedDocument.findById(issuedDocumentId).populate("application");
+
+        const issuedDoc = await findIssuedDocumentByIdentifier(issuedDocumentId);
         if (!issuedDoc || !issuedDoc.application) {
             return send_error(res, 404, null, "Issued document not found");
         }
+
         if (issuedDoc.application.student.toString() !== studentProfile._id.toString()) {
             return send_error(res, 403, null, "Forbidden: You can only generate an OTP for your own document");
         }
+
         if (issuedDoc.application.deliveryMode !== "HARD_COPY") {
             return send_error(res, 400, null, "Collection OTP is only applicable for HARD_COPY documents");
         }
+
         if (issuedDoc.application.status !== "AWAITING_COLLECTION") {
             return send_error(
                 res,
@@ -449,13 +631,15 @@ export const generateCollectionOtp = async (req, res) => {
                 `Document is not awaiting collection (current status: ${issuedDoc.application.status})`
             );
         }
+
         // Generate 6-digit OTP & store hash:expiresAt:attempts in collectionOTP string field
         const plainOtp = crypto.randomInt(100000, 999999).toString();
-        console.log(`Generated OTP: ${plainOtp}`)
         const otpHash = crypto.createHash("sha256").update(plainOtp).digest("hex");
         const expiresAt = Date.now() + 30 * 60 * 1000; // 30 minutes
+
         issuedDoc.collectionOTP = `${otpHash}:${expiresAt}:0`;
         await issuedDoc.save();
+
         return send_data(
             res,
             200,
@@ -471,25 +655,29 @@ export const generateCollectionOtp = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
+
 // 4. POST /api/issuance/:issuedDocumentId/verify-otp - Verify OTP at counter & mark COLLECTED (Authorized issuer)
 export const verifyCollectionOtp = async (req, res) => {
     try {
         const { issuedDocumentId } = req.params;
-        const rawOtp = typeof req.body?.otp === "string" ? req.body.otp.trim() : String(req.body?.otp || "").trim();
-        if (!mongoose.Types.ObjectId.isValid(issuedDocumentId)) {
-            return send_error(res, 400, null, "Invalid issued document ID format");
-        }
+        const rawOtp = typeof req.body?.otp === "string"
+            ? req.body.otp.trim()
+            : String(req.body?.otp || "").trim();
+
         if (!/^\d{6}$/.test(rawOtp)) {
             return send_error(res, 400, null, "A valid 6-digit OTP is required");
         }
-        const issuedDoc = await IssuedDocument.findById(issuedDocumentId).populate("application");
+
+        const issuedDoc = await findIssuedDocumentByIdentifier(issuedDocumentId);
         if (!issuedDoc || !issuedDoc.application) {
             return send_error(res, 404, null, "Issued document not found");
         }
+
         const isAuthorized = await checkAuthorizedIssuer(req.user, issuedDoc.application);
         if (!isAuthorized) {
             return send_error(res, 403, null, "Forbidden: You are not authorized to verify collection");
         }
+
         if (issuedDoc.application.status !== "AWAITING_COLLECTION") {
             return send_error(
                 res,
@@ -498,31 +686,39 @@ export const verifyCollectionOtp = async (req, res) => {
                 `Application is not awaiting collection (current status: ${issuedDoc.application.status})`
             );
         }
+
         if (!issuedDoc.collectionOTP) {
             return send_error(res, 400, null, "No active OTP found. Ask the student to generate an OTP first.");
         }
+
         const [storedHash, expiresAtStr, attemptsStr] = issuedDoc.collectionOTP.split(":");
         const expiresAt = Number(expiresAtStr);
         const attempts = Number(attemptsStr || 0);
+
         if (attempts >= 5) {
             issuedDoc.collectionOTP = null;
             await issuedDoc.save();
             return send_error(res, 429, null, "Too many failed attempts. Ask the student to generate a new OTP.");
         }
+
         if (Date.now() > expiresAt) {
             issuedDoc.collectionOTP = null;
             await issuedDoc.save();
             return send_error(res, 400, null, "OTP has expired. Ask the student to generate a new OTP.");
         }
+
         const incomingHash = crypto.createHash("sha256").update(rawOtp).digest("hex");
+
         if (incomingHash !== storedHash) {
             issuedDoc.collectionOTP = `${storedHash}:${expiresAt}:${attempts + 1}`;
             await issuedDoc.save();
             return send_error(res, 400, null, `Invalid OTP. ${4 - attempts} attempt(s) remaining.`);
         }
+
         // OTP matched: clear OTP and mark application as COLLECTED
         issuedDoc.collectionOTP = null;
         await issuedDoc.save();
+
         const application = await Application.findByIdAndUpdate(
             issuedDoc.application._id,
             {
@@ -533,6 +729,7 @@ export const verifyCollectionOtp = async (req, res) => {
             },
             { returnDocument: "after" }
         );
+
         return send_data(
             res,
             200,
@@ -546,6 +743,7 @@ export const verifyCollectionOtp = async (req, res) => {
         return send_error(res, 500, err, "Internal Server Error");
     }
 };
+
 // 5. GET /api/issuance/my - Get own issued documents (Student)
 export const getMyIssuedDocuments = async (req, res) => {
     try {

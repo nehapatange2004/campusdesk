@@ -7,7 +7,8 @@ import ApprovalTask from "../models/ApprovalTask.js";
 import ApprovalLog from "../models/ApprovalLog.js";
 import { send_data, send_error } from "../utils/send_response.js";
 import { uploadBufferToCloudinary } from "../config/cloudinary.js";
-
+import crypto from "crypto";
+import IssuedDocument from "../models/IssuedDocument.js";
 // Helper: Resolve studentProfile field value securely on the server
 const resolveStudentProfileValue = (sourceKey, studentProfile, user) => {
     if (sourceKey === "email") {
@@ -246,12 +247,11 @@ export const submitApplication = async (req, res) => {
 
         // Upload validated files to Cloudinary
         for (const { fieldKey, file } of filesToUpload) {
-            console.log(`Detected files; ${fieldKey}`)
             const cloudResult = await uploadBufferToCloudinary(file.buffer, {
-                folder: `campusdesk/certflow/applications/${studentProfile.prn}`,
+                folder: `certflow/applications/${studentProfile.prn}`,
                 public_id: `${document.code}_${fieldKey}_${Date.now()}`
             });
-            console.log(`File uploaded in aplication controller in submitApplication: ${cloudResult.secure_url}`)
+
             finalFormData.set(fieldKey, {
                 url: cloudResult.secure_url,
                 publicId: cloudResult.public_id,
@@ -275,8 +275,9 @@ export const submitApplication = async (req, res) => {
             }));
 
         const hasWorkflow = workflowSnapshot.length > 0;
+        const isDirectHardCopy = !hasWorkflow && deliveryMode === "HARD_COPY";
 
-        // 5 & 7. Create application
+        // 5. Create application
         const application = await Application.create({
             student: studentProfile._id,
             document: document._id,
@@ -284,12 +285,18 @@ export const submitApplication = async (req, res) => {
             formData: finalFormData,
             workflowSnapshot,
             currentStage: hasWorkflow ? 1 : 0,
-            status: hasWorkflow ? "PENDING" : "APPROVED",
+            status: hasWorkflow
+                ? "PENDING"
+                : isDirectHardCopy
+                    ? "AWAITING_COLLECTION"
+                    : "APPROVED",
             submittedAt: new Date()
         });
 
-        // 6. Generate ApprovalTask documents if workflow exists
+        // 6. Generate ApprovalTask documents if workflow exists, OR direct IssuedDocument for 0-stage HARD_COPY
         let tasks = [];
+        let issuedDocument = null;
+
         if (hasWorkflow) {
             const taskDocs = workflowSnapshot.map((stage, index) => {
                 let resolvedDepartment = null;
@@ -312,6 +319,21 @@ export const submitApplication = async (req, res) => {
             });
 
             tasks = await ApprovalTask.insertMany(taskDocs);
+        } else if (isDirectHardCopy) {
+            const year = new Date().getFullYear();
+            const randomHex = crypto.randomBytes(3).toString("hex").toUpperCase();
+
+            issuedDocument = await IssuedDocument.create({
+                application: application._id,
+                documentNumber: `${document.code}-${year}-${randomHex}`,
+                verificationId: crypto.randomUUID(),
+                issuedAt: new Date(),
+                status: "VALID",
+                collectionOTP: null
+            });
+
+            application.issuedDocument = issuedDocument._id;
+            await application.save();
         }
 
         if (!document.isLocked) {
@@ -322,8 +344,14 @@ export const submitApplication = async (req, res) => {
         return send_data(
             res,
             201,
-            { application, tasks },
-            "Application submitted successfully"
+            {
+                application,
+                tasks,
+                ...(issuedDocument && { issuedDocument })
+            },
+            isDirectHardCopy
+                ? "Application submitted. Ready for physical collection via OTP verification."
+                : "Application submitted successfully"
         );
     } catch (err) {
         return send_error(res, 500, err, "Internal Server Error");

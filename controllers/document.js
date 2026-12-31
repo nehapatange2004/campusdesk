@@ -99,9 +99,20 @@ const validateFormFields = async (formFields) => {
 };
 
 // Helper: Validate and sanitize approvalWorkflow array
-const validateApprovalWorkflow = async (approvalWorkflow) => {
-    if (!Array.isArray(approvalWorkflow) || approvalWorkflow.length === 0) {
-        return { error: "approvalWorkflow must be a non-empty array" };
+// Helper: Validate and sanitize approvalWorkflow array
+const validateApprovalWorkflow = async (approvalWorkflow, deliveryMode) => {
+    if (!Array.isArray(approvalWorkflow)) {
+        return { error: "approvalWorkflow must be an array" };
+    }
+
+    // Allow 0-stage workflow ONLY for pre-printed university HARD_COPY documents
+    if (approvalWorkflow.length === 0) {
+        if (deliveryMode === "HARD_COPY") {
+            return { sanitizedWorkflow: [] };
+        }
+        return {
+            error: "approvalWorkflow must be a non-empty array unless deliveryMode is HARD_COPY"
+        };
     }
 
     // Sort by stageNumber to verify sequential 1..N ordering
@@ -173,7 +184,6 @@ const validateApprovalWorkflow = async (approvalWorkflow) => {
 };
 
 // 1. POST /api/documents - Create new document configuration (Admin)
-//  POST /api/documents - Create new document configuration (Admin)
 export const createDocument = async (req, res) => {
     try {
         const {
@@ -181,7 +191,7 @@ export const createDocument = async (req, res) => {
             code,
             description,
             formFields = [],
-            approvalWorkflow,
+            approvalWorkflow = [],
             deliveryMode,
             isActive
         } = req.body;
@@ -214,7 +224,10 @@ export const createDocument = async (req, res) => {
             return send_error(res, 400, null, fieldsError);
         }
 
-        const { sanitizedWorkflow, error: workflowError } = await validateApprovalWorkflow(approvalWorkflow);
+        const { sanitizedWorkflow, error: workflowError } = await validateApprovalWorkflow(
+            approvalWorkflow,
+            deliveryMode
+        );
         if (workflowError) {
             return send_error(res, 400, null, workflowError);
         }
@@ -235,7 +248,7 @@ export const createDocument = async (req, res) => {
     }
 };
 
-//  PUT /api/documents/:documentId - Update document configuration (Admin)
+// 4. PUT /api/documents/:documentId - Update document configuration (Admin)
 export const updateDocument = async (req, res) => {
     try {
         const { documentId } = req.params;
@@ -337,7 +350,11 @@ export const updateDocument = async (req, res) => {
         }
 
         if (approvalWorkflow !== undefined) {
-            const { sanitizedWorkflow, error: workflowError } = await validateApprovalWorkflow(approvalWorkflow);
+            const effectiveDeliveryMode = deliveryMode ?? existingDoc.deliveryMode;
+            const { sanitizedWorkflow, error: workflowError } = await validateApprovalWorkflow(
+                approvalWorkflow,
+                effectiveDeliveryMode
+            );
             if (workflowError) {
                 return send_error(res, 400, null, workflowError);
             }
@@ -355,7 +372,6 @@ export const updateDocument = async (req, res) => {
         )
             .populate("formFields.fieldType", "name inputType validation isActive")
             .populate("approvalWorkflow.department", "name code isActive");
-
         return send_data(res, 200, { document: updatedDocument }, "Document configuration updated successfully");
     } catch (err) {
         return send_error(res, 500, err, "Internal Server Error");
