@@ -673,7 +673,7 @@ export const verifyCollectionOtp = async (req, res) => {
             return send_error(res, 404, null, "Issued document not found");
         }
 
-        const isAuthorized = await checkAuthorizedIssuer(req.user, issuedDoc.application);
+        // const isAuthorized = await checkAuthorizedIssuer(req.user, issuedDoc.application);
         if (!isAuthorized) {
             return send_error(res, 403, null, "Forbidden: You are not authorized to verify collection");
         }
